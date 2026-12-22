@@ -50,8 +50,8 @@ export class TreeMap<K, V> {
 	/** k 以上で最小のキー（ceilingKey） */
 	ceilingKey(k: K): K | undefined { return this.keys[this.find(k).i]; }
 	*entries(): IterableIterator<[K, V]> { for (let i = 0; i < this.keys.length; i++) yield [this.keys[i], this.vals[i]]; }
-	*keysIter(): IterableIterator<K> { yield* this.keys; }
-	*values(): IterableIterator<V> { yield* this.vals; }
+	keysIter(): IterableIterator<K> { return this.keys[Symbol.iterator](); }
+	values(): IterableIterator<V> { return this.vals[Symbol.iterator](); }
 	[Symbol.iterator](): IterableIterator<[K, V]> { return this.entries(); }
 }
 

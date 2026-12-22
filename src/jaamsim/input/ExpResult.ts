@@ -22,7 +22,7 @@ import type { JClass } from "../java/lang.ts";
 import { jstr, jIsAssignableFrom } from "../internal.ts";
 import { Entity } from "../internal.ts";
 import type { JaamSimModel } from "../basicsim/JaamSimModel.ts";
-import { Unit } from "../internal.ts";
+import { DimensionlessUnit, Unit } from "../internal.ts";
 import { ExpResType } from "../internal.ts";
 import type { ExpParser_LambdaClosure } from "./ExpParser.ts";
 
@@ -42,12 +42,26 @@ export class ExpResult {
 		return new ExpResult(ExpResType.NUMBER, val, ut, null, null, null, null);
 	}
 
+	private static nullEntity: ExpResult | null = null;
+	private static yes: ExpResult | null = null;
+	private static no: ExpResult | null = null;
+
+	/** 真なら 1、偽なら 0（単位なし）。ExpResult は書き換えないので、2 つだけ作って使い回す */
+	public static makeBoolResult(b: boolean): ExpResult {
+		if (b)
+			return ExpResult.yes ??= ExpResult.makeNumResult(1, DimensionlessUnit);
+		return ExpResult.no ??= ExpResult.makeNumResult(0, DimensionlessUnit);
+	}
+
 	public static makeStringResult(str: string | null): ExpResult {
 		return new ExpResult(ExpResType.STRING, 0, null, str, null, null, null);
 	}
 
 	public static makeEntityResult(ent: Entity | null): ExpResult {
-		return new ExpResult(ExpResType.ENTITY, 0, null, null, ent, null, null);
+		// 式を評価するたびに this や parent の分が要るので、部品ごとに 1 つ作って使い回す（ExpResult は書き換えない）
+		if (ent === null || ent === undefined)
+			return ExpResult.nullEntity ??= new ExpResult(ExpResType.ENTITY, 0, null, null, null, null, null);
+		return ent.expResult ??= new ExpResult(ExpResType.ENTITY, 0, null, null, ent, null, null);
 	}
 
 	public static makeCollectionResult(col: ExpResult.Collection): ExpResult {

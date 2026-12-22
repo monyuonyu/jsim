@@ -5,5 +5,6 @@ export default defineConfig({
 	root: "app",
 	base: "./",
 	server: { fs: { allow: [".."] } },
+	worker: { format: "es" },
 	build: { outDir: "../dist/app", emptyOutDir: true, target: "es2022", chunkSizeWarningLimit: 8000 },
 });

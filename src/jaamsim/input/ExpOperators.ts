@@ -1129,7 +1129,7 @@ export class ExpOperators {
 
 		addUnaryOp("!", 50, {
 			apply(_context: ParseContext, val: ExpResult): ExpResult {
-				return ExpResult.makeNumResult(val.value === 0 ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(val.value === 0);
 			},
 			validate(_context: ParseContext, val: ExpValResult, source: string, pos: number): ExpValResult {
 				// If the sub expression result was valid, make it dimensionless, otherwise return the sub expression result
@@ -1393,7 +1393,7 @@ export class ExpOperators {
 
 			apply(_context: ParseContext, lval: ExpResult, rval: ExpResult, _source: string, _pos: number): ExpResult {
 				const equal = evaluteTypedEquality(lval, rval);
-				return ExpResult.makeNumResult(equal ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(equal);
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateTypedComparison(context, lval, rval, source, pos);
@@ -1407,7 +1407,7 @@ export class ExpOperators {
 			},
 			apply(_context: ParseContext, lval: ExpResult, rval: ExpResult, _source: string, _pos: number): ExpResult {
 				const equal = evaluteTypedEquality(lval, rval);
-				return ExpResult.makeNumResult(!equal ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(!equal);
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateTypedComparison(context, lval, rval, source, pos);
@@ -1428,7 +1428,7 @@ export class ExpOperators {
 					throw new ExpError(source, pos, tr("Right operand of '&&' must be a number"));
 				}
 
-				return ExpResult.makeNumResult((rRes.value!==0) ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult((rRes.value!==0));
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateComparison(context, lval, rval, source, pos);
@@ -1449,7 +1449,7 @@ export class ExpOperators {
 					throw new ExpError(source, pos, tr("Right operand of '||' must be a number"));
 				}
 
-				return ExpResult.makeNumResult((rRes.value!==0) ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult((rRes.value!==0));
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateComparison(context, lval, rval, source, pos);
@@ -1465,7 +1465,7 @@ export class ExpOperators {
 				}
 			},
 			apply(_context: ParseContext, lval: ExpResult, rval: ExpResult, _source: string, _pos: number): ExpResult {
-				return ExpResult.makeNumResult(lval.value < rval.value ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(lval.value < rval.value);
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateComparison(context, lval, rval, source, pos);
@@ -1481,7 +1481,7 @@ export class ExpOperators {
 				}
 			},
 			apply(_context: ParseContext, lval: ExpResult, rval: ExpResult, _source: string, _pos: number): ExpResult {
-				return ExpResult.makeNumResult(lval.value <= rval.value ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(lval.value <= rval.value);
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateComparison(context, lval, rval, source, pos);
@@ -1497,7 +1497,7 @@ export class ExpOperators {
 				}
 			},
 			apply(_context: ParseContext, lval: ExpResult, rval: ExpResult, _source: string, _pos: number): ExpResult {
-				return ExpResult.makeNumResult(lval.value > rval.value ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(lval.value > rval.value);
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateComparison(context, lval, rval, source, pos);
@@ -1513,7 +1513,7 @@ export class ExpOperators {
 				}
 			},
 			apply(_context: ParseContext, lval: ExpResult, rval: ExpResult, _source: string, _pos: number): ExpResult {
-				return ExpResult.makeNumResult(lval.value >= rval.value ? 1 : 0, DimensionlessUnit);
+				return ExpResult.makeBoolResult(lval.value >= rval.value);
 			},
 			validate(context: ParseContext, lval: ExpValResult, rval: ExpValResult, source: string, pos: number): ExpValResult {
 				return validateComparison(context, lval, rval, source, pos);

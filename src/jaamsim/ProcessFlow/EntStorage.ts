@@ -74,11 +74,24 @@ export class EntStorage {
 	private typeWithMaxCount: string | null = null;  // entity type with the largest number of entities
 	private countForMaxType = 0;     // largest number of entities for a given entity type
 
+	// 種類ごとの物の一覧。中身が変わるまで使い回す（式の中で 1 個ずつ読むたびに作り直すと、列の長さの分だけ遅くなる）
+	private readonly lists = new Map<string, readonly DisplayEntity[]>();
+	/** 中身が変わるたびに増える番号 */
+	version = 0;
+
+	private changed(type: string | null): void {
+		this.version++;
+		if (type !== null)
+			this.lists.delete(type);
+	}
+
 	constructor() {
 		this.entrySet = new MappedTreeSet<string, EntStorage_StorageEntry>();
 	}
 
 	clear(): void {
+		this.version++;
+		this.lists.clear();
 		this.entrySet.clear();
 		this.typeWithMaxCount = null;
 		this.countForMaxType = -1;
@@ -96,6 +109,7 @@ export class EntStorage {
 		const bool = this.entrySet.add(type, entry);
 		if (!bool)
 			return false;
+		this.changed(type);
 
 		// Does the entry have a entity type value?
 		if (type === null || this.typeWithMaxCount === null)
@@ -125,6 +139,7 @@ export class EntStorage {
 		// Remove the entity from the storage
 		const type = entry.type;
 		const found = this.entrySet.remove(type, entry);
+		this.changed(type);
 		if (!found)
 			return false;
 
@@ -234,6 +249,16 @@ export class EntStorage {
 		const itr = this.iterator(type)!;  // Java と同じく、無い type では失敗する
 		while (itr.hasNext()) {
 			ret.push(itr.next().entity);
+		}
+		return ret;
+	}
+
+	/** getEntityList(type) と同じ中身。使い回すので、受け取った側で書き換えてはいけない */
+	getSharedEntityList(type: string): readonly DisplayEntity[] {
+		let ret = this.lists.get(type);
+		if (ret === undefined) {
+			ret = this.getEntityList(type);
+			this.lists.set(type, ret);
 		}
 		return ret;
 	}

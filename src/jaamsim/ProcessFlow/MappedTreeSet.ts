@@ -75,6 +75,8 @@ export class JavaHashOrder<V> {
 	private cap = 0;
 	private seqCounter = 0;
 	private treeified = false;
+	/** keys() の答え。鍵が増減するまで使い回す（並べ替えが重いので） */
+	private sorted: string[] | null = null;
 
 	private static bucketIndex(key: string, cap: number): number {
 		const h = javaStringHashCode(key);
@@ -99,6 +101,7 @@ export class JavaHashOrder<V> {
 			old.value = value;
 			return;
 		}
+		this.sorted = null;
 		if (this.cap === 0)
 			this.cap = 16;
 
@@ -120,15 +123,19 @@ export class JavaHashOrder<V> {
 	}
 
 	delete(key: string): boolean {
+		this.sorted = null;
 		return this.map.delete(key);
 	}
 
 	clear(): void {
+		this.sorted = null;
 		this.map.clear();
 	}
 
 	/** Java の HashMap と同じ順番のキー */
-	keys(): string[] {
+	keys(): readonly string[] {
+		if (this.sorted !== null)
+			return this.sorted;
 		const cap = this.cap;
 		const list = [...this.map.entries()];
 		list.sort((a, b) => {
@@ -137,7 +144,7 @@ export class JavaHashOrder<V> {
 				return d;
 			return a[1].seq - b[1].seq;
 		});
-		return list.map(e => e[0]);
+		return this.sorted = list.map(e => e[0]);
 	}
 
 	/** Java の HashMap と同じ順番の [キー, 値] */
@@ -322,7 +329,7 @@ export class MappedTreeSet<K extends string, V extends Comparable<V>> {
 
 	/** Java の HashMap の keySet()（同じ順番） */
 	keySet(): K[] {
-		return this.subsetMap.keys() as K[];
+		return this.subsetMap.keys() as readonly K[] as K[];
 	}
 
 	/** values()（全体）と values(Object key)（キーの組。無ければ null） */

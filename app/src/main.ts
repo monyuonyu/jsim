@@ -6,6 +6,7 @@ import { ModelOps } from "./model.ts";
 import { ModelView } from "./scene.ts";
 import { QuickProps } from "./props.ts";
 import { Dashboard } from "./dashboard.ts";
+import { Experiment } from "./experiment.ts";
 import { History } from "./history.ts";
 import { AiTools } from "./ai-tools.ts";
 import { AiChat } from "./ai-chat.ts";
@@ -30,6 +31,7 @@ catch (ex) {
 const props = new QuickProps($("props"), ops, toast);
 props.onStopTime = () => { syncStopTime(); updateButtons(); };
 const dash = new Dashboard($("dashboard"), ops);
+const experiment = new Experiment($("experiment"), ops, () => engine.saveText(), toast);
 const history = new History(engine, () => { view.setSelection([]); view.rebuild(); });
 let clipboard: import("../../src/jaamsim/internal.ts").Entity[] = [];
 let pasteCount = 0;
@@ -65,16 +67,21 @@ const isDirty = (check = false) => history.isDirty(check);
 document.title = t("jsim - Simulation");
 $("tab-model").textContent = t("Model");
 $("tab-dash").textContent = t("Dashboard");
-function showTab(which: "model" | "dash"): void {
+$("tab-exp").textContent = t("Experiment");
+function showTab(which: "model" | "dash" | "exp"): void {
 	$("tab-model").classList.toggle("active", which === "model");
 	$("tab-dash").classList.toggle("active", which === "dash");
 	$("view").style.display = which === "model" ? "" : "none";
 	$("dashboard").classList.toggle("show", which === "dash");
 	dash.setVisible(which === "dash");
+	$("tab-exp").classList.toggle("active", which === "exp");
+	$("experiment").classList.toggle("show", which === "exp");
+	experiment.setVisible(which === "exp");
 	if (which === "model") view.resize();
 }
 $("tab-model").onclick = () => showTab("model");
 $("tab-dash").onclick = () => showTab("dash");
+$("tab-exp").onclick = () => showTab("exp");
 
 // ---- お知らせ ----
 let toastTimer = 0;
@@ -129,6 +136,7 @@ function buildMenus(): void {
 			{ label: t("Walk Through the Model"), run: () => walk() },
 			{ label: t("Model"), run: () => showTab("model") },
 			{ label: t("Dashboard"), run: () => showTab("dash") },
+			{ label: t("Experiment"), run: () => showTab("exp") },
 			"-",
 			...LANGS.map(([code, name]) => ({ label: (getLang() === code ? "✓ " : "") + name, run: () => switchLang(code) })),
 		]],
@@ -282,6 +290,7 @@ async function confirmDiscard(): Promise<boolean> {
 /** 別のモデルにした時の後始末 */
 function modelReplaced(name: string | null, path: string | null): void {
 	history.clear();
+	experiment.clear();
 	fileName = name;
 	filePath = path;
 	clipboard = [];
@@ -551,7 +560,7 @@ view.onDrop = (id, x, y) => {
 };
 
 let lastState = engine.state;
-history.onEdit = () => updateButtons();
+history.onEdit = () => { updateButtons(); experiment.modelEdited(); };
 engine.onChange(() => {
 	view.rebuild();
 	closeStalePropWindow();

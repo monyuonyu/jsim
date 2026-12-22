@@ -679,24 +679,42 @@ export class Queue extends LinkedComponent {
 	}
 
 	getUniqueMatchValues(simTime: number): string[] {
-		const ret: string[] = [...this.getEntityTypes()];
-		ret.sort((a, b) => Input.uiSortOrder.compare(a, b));
-		return ret;
+		return [...this.sortedTypes()];
+	}
+
+	// Match の値で分けた一覧。列の中身が変わるまで使い回す
+	private types: string[] = [];
+	private typesFrom: readonly string[] | null = null;
+	private matchMap: Map<string, readonly DisplayEntity[]> | null = null;
+	private matchMapVersion = -1;
+
+	private sortedTypes(): readonly string[] {
+		const from = this.getEntityTypes();  // 種類が増減しなければ、同じ配列が返る
+		if (from !== this.typesFrom) {
+			this.types = [...from].sort((a, b) => Input.uiSortOrder.compare(a, b));
+			this.typesFrom = from;
+		}
+		return this.types;
 	}
 
 	getMatchValueCountMap(simTime: number): Map<string, number> {
 		const ret = new Map<string, number>();
-		for (const m of this.getUniqueMatchValues(simTime)) {
+		for (const m of this.sortedTypes()) {
 			ret.set(m, this.getCount(m));
 		}
 		return ret;
 	}
 
-	getMatchValueMap(simTime: number): Map<string, DisplayEntity[]> {
-		const ret = new Map<string, DisplayEntity[]>();
-		for (const m of this.getUniqueMatchValues(simTime)) {
-			ret.set(m, this.getEntityList(m));
+	getMatchValueMap(simTime: number): Map<string, readonly DisplayEntity[]> {
+		if (this.matchMap !== null && this.matchMapVersion === this.storage.version)
+			return this.matchMap;
+		// 前に渡した地図は書き換えない（属性にしまってあるかもしれない）。新しく作る
+		const ret = new Map<string, readonly DisplayEntity[]>();
+		for (const m of this.sortedTypes()) {
+			ret.set(m, this.storage.getSharedEntityList(m));
 		}
+		this.matchMap = ret;
+		this.matchMapVersion = this.storage.version;
 		return ret;
 	}
 

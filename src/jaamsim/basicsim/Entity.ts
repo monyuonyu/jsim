@@ -101,6 +101,9 @@ export class Entity {
 
 	parent: Entity | null = null;
 
+	/** この部品を表す式の値（ExpResult.makeEntityResult が使い回す） */
+	expResult: ExpResult | null = null;
+
 	prototype: Entity | null = null;
 	cloneList: Entity[] | null = null;  // all registered, unregistered, and pooled clones
 	clonePool: Entity[] | null = null;  // generated clones available for re-use

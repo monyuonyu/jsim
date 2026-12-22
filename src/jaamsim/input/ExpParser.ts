@@ -205,7 +205,7 @@ export class ExpParser_EvalContext {
 		this.closureStack.push(closure);
 	}
 	public popClosure(): void {
-		this.closureStack.splice(this.closureStack.length - 1, 1);
+		this.closureStack.pop();
 	}
 	public getCurrentClosure(): (ExpResult | null)[] {
 		return this.closureStack[this.closureStack.length - 1];
@@ -766,6 +766,8 @@ class UnaryOpNoChecks extends UnaryOp {
 
 }
 
+const FAST_OPS = ["+", "-", "<", "<=", ">", ">=", "==", "!="];
+
 class BinaryOp extends ExpParser_ExpNode {
 	public lSubExp: ExpParser_ExpNode;
 	public rSubExp: ExpParser_ExpNode;
@@ -773,17 +775,43 @@ class BinaryOp extends ExpParser_ExpNode {
 	public name: string;
 
 	protected readonly func: ExpParser_BinOpFunc | null;
+	private readonly op: number;  // 近道のある演算子の番号（無ければ -1）
 	constructor(name: string, context: ExpParser_ParseContext, lSubExp: ExpParser_ExpNode, rSubExp: ExpParser_ExpNode, func: ExpParser_BinOpFunc | null, exp: ExpParser_Expression, pos: number) {
 		super(context, exp, pos);
 		this.lSubExp = lSubExp;
 		this.rSubExp = rSubExp;
 		this.func = func;
 		this.name = name;
+		this.op = FAST_OPS.indexOf(name);
+	}
+
+	/**
+	 * 同じ単位の数どうしの計算の近道（いちばん多い場合）。
+	 * 型か単位が違うときは null を返し、元の手順に任せる（誤りの文もそちらで出す）
+	 */
+	protected fast(l: ExpResult, r: ExpResult): ExpResult | null {
+		if (l.type !== ExpResType.NUMBER || r.type !== ExpResType.NUMBER || l.unitType !== r.unitType)
+			return null;
+		const a = l.value, b = r.value;
+		switch (this.op) {
+		case 0: return ExpResult.makeNumResult(a + b, l.unitType);
+		case 1: return ExpResult.makeNumResult(a - b, l.unitType);
+		case 2: return ExpResult.makeBoolResult(a < b);
+		case 3: return ExpResult.makeBoolResult(a <= b);
+		case 4: return ExpResult.makeBoolResult(a > b);
+		case 5: return ExpResult.makeBoolResult(a >= b);
+		case 6: return ExpResult.makeBoolResult(a === b);
+		case 7: return ExpResult.makeBoolResult(a !== b);
+		default: return null;
+		}
 	}
 
 	public evaluate(ec: ExpParser_EvalContext | null): ExpResult {
 		const lRes = this.lSubExp.evaluate(ec);
 		const rRes = this.rSubExp.evaluate(ec);
+		const quick = this.fast(lRes, rRes);
+		if (quick !== null)
+			return quick;
 		this.func!.checkTypeAndUnits(this.context, lRes, rRes, this.exp.source, this.tokenPos);
 		return this.func!.apply(this.context, lRes, rRes, this.exp.source, this.tokenPos);
 	}
@@ -827,6 +855,9 @@ class BinaryOpNoChecks extends BinaryOp {
 	public override evaluate(ec: ExpParser_EvalContext | null): ExpResult {
 		const lRes = this.lSubExp.evaluate(ec);
 		const rRes = this.rSubExp.evaluate(ec);
+		const quick = this.fast(lRes, rRes);
+		if (quick !== null)
+			return quick;
 		return this.func!.apply(this.context, lRes, rRes, this.exp.source, this.tokenPos);
 	}
 
