@@ -1,12 +1,13 @@
 /*
- * 真ん中の 3D の作業場（FlexSim のモデルの画面にならう）。
+ * 真ん中の 3D の作業場（FlexSim のモデルの画面にならう）。描くのはプリンエンジン（purin/engine.js）。
  * 操作: 左ドラッグ = 部品を動かす（何も無い所なら画面を平行に動かす）、右ドラッグ = 回す、ホイール = 寄る・離れる、
  *       A を押しながら部品から部品へドラッグ = つなぐ、Q を押しながら = つなぎを外す、Delete = 消す
+ * 指: 1 本 = 平行に動かす・部品を動かす、2 本 = 寄る・離れる・回す
+ * 歩く: W A S D か矢印（指なら左下のスティック）で歩き、ドラッグで見回す。Esc で戻る
  */
-import * as THREE from "three";
-import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import PE, { type Body, type DrawItem, type Part, type Quat, type Renderer, type Thing, type V3, type View } from "./purin/engine.js";
 import { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
-import { buildConveyor, buildItem, buildMesh, buildPath } from "./meshes.ts";
+import { buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
 import type { ModelOps } from "./model.ts";
 import { clsName } from "./model.ts";
 import { getOutputDef } from "../../src/jaamsim/input/OutputRegistry.ts";
@@ -15,148 +16,131 @@ function out(ent: Entity, name: string, simTime: number): unknown {
 	try { return getOutputDef(ent.constructor as never, name)?.get(ent, simTime); } catch { return undefined; }
 }
 
-/** JaamSim (x, y, z) → three */
-const toThree = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
+const ID: Quat = [0, 0, 0, 1];
+const turnZ = (a: number): Quat => [0, 0, Math.sin(a / 2), Math.cos(a / 2)];
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 interface Visual {
-	group: THREE.Group;
-	label: CSS2DObject;
+	shape: Shape;
+	thing: Thing;
+	p: V3;
+	rz: number;
+	size: V3;
+	label: HTMLElement;
 	key: string;         // 形を作り直すかの目安（大きさ・点）
 }
+interface Item { thing: Thing; p: V3; rz: number; key: string }
 
-const STATE_COLORS: Record<string, number> = {
-	Idle: 0xe0c000, Working: 0x2fbf4a, Blocked: 0xd04040, Stopped: 0xd04040,
-	Setup: 0x3b82f6, Maintenance: 0xf08c00, Breakdown: 0xd04040,
+const STATE_COLORS: Record<string, string> = {
+	Idle: "#e0c000", Working: "#2fbf4a", Blocked: "#d04040", Stopped: "#d04040",
+	Setup: "#3b82f6", Maintenance: "#f08c00", Breakdown: "#d04040",
 };
+const FOV = 40 * Math.PI / 180;
 
 export class ModelView {
-	readonly renderer: THREE.WebGLRenderer;
-	readonly labels: CSS2DRenderer;
-	readonly scene = new THREE.Scene();
-	readonly camera: THREE.PerspectiveCamera;
-	private target = new THREE.Vector3(0, 0, 0);
+	readonly canvas = document.createElement("canvas");
+	readonly renderer: Renderer;
+	private readonly labels = document.createElement("div");
+	private target: V3 = [0, 0, 0];
 	private radius = 22;
-	private theta = 0;              // 横の角度（0 = 手前（JaamSim の -y）から見る）
+	private theta = 0;              // 横の角度（0 = 手前（-y）から見る）
 	private phi = 0.9;              // 真上からの角度
 	private visuals = new Map<Entity, Visual>();
-	private items = new Map<Entity, THREE.Object3D>();
-	private itemGroup = new THREE.Group();
-	private linkGroup = new THREE.Group();
-	private selBoxes = new THREE.Group();
-	private rubber: THREE.Line;
+	private items = new Map<Entity, Item>();
+	private linkItems: DrawItem[] = [];
+	private rubber: DrawItem[] = [];
+	private hall = buildHall(-12, -8, 12, 8);
+	private hallKey = "";
+	private world = new PE.Physics(0);
+	private readonly owner = new Map<Body, Entity>();
 	selection = new Set<Entity>();
 	private keys = new Set<string>();
-	private raycaster = new THREE.Raycaster();
-	private floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+	private nextId = 1;
+
+	/** 歩いている時の、足の位置と向き。null なら上から見る */
+	private walker: { x: number; y: number; yaw: number; pitch: number } | null = null;
+	private stick: [number, number] = [0, 0];
+	private readonly pad = document.createElement("div");
+	private lastFrame = 0;
+	private slow = 0;
 
 	onSelect: (sel: Entity[]) => void = () => {};
 	onDrop: (defId: string, x: number, y: number) => void = () => {};
 	onMessage: (msg: string) => void = () => {};
 	onContextMenu: (ent: Entity | null, x: number, y: number) => void = () => {};
 	onDoubleClick: (ent: Entity) => void = () => {};
+	onWalk: (on: boolean) => void = () => {};
 
 	constructor(readonly host: HTMLElement, readonly ops: ModelOps) {
-		this.renderer = new THREE.WebGLRenderer({ antialias: true });
-		this.renderer.setPixelRatio(window.devicePixelRatio);
-		this.renderer.shadowMap.enabled = true;
-		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-		host.appendChild(this.renderer.domElement);
-		this.labels = new CSS2DRenderer();
-		this.labels.domElement.className = "labels";
-		host.appendChild(this.labels.domElement);
-		this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
-
-		// 背景（上が淡い青、下が白に近い）と床
-		const c = document.createElement("canvas");
-		c.width = 2; c.height = 256;
-		const cx = c.getContext("2d")!;
-		const grad = cx.createLinearGradient(0, 0, 0, 256);
-		grad.addColorStop(0, "#9fb4cc");
-		grad.addColorStop(1, "#e9eef3");
-		cx.fillStyle = grad;
-		cx.fillRect(0, 0, 2, 256);
-		this.scene.background = new THREE.CanvasTexture(c);
-
-		// 床: 5 m 四方の絵（1 m ごとの細い線と、外周の濃い線）を敷き詰める
-		const gc = document.createElement("canvas");
-		gc.width = gc.height = 500;
-		const g = gc.getContext("2d")!;
-		g.fillStyle = "#fbfcfd";
-		g.fillRect(0, 0, 500, 500);
-		g.strokeStyle = "#d5dae0";
-		g.lineWidth = 2;
-		for (let i = 1; i < 5; i++) {
-			g.beginPath(); g.moveTo(i * 100, 0); g.lineTo(i * 100, 500); g.stroke();
-			g.beginPath(); g.moveTo(0, i * 100); g.lineTo(500, i * 100); g.stroke();
-		}
-		g.strokeStyle = "#a3adb8";
-		g.lineWidth = 4;
-		g.strokeRect(0, 0, 500, 500);
-		const tex = new THREE.CanvasTexture(gc);
-		tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-		tex.repeat.set(80, 80);
-		tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-		tex.colorSpace = THREE.SRGBColorSpace;
-		const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ map: tex }));
-		floor.rotation.x = -Math.PI / 2;
-		floor.receiveShadow = true;
-		floor.name = "floor";
-		this.scene.add(floor);
-
-		this.scene.add(new THREE.HemisphereLight(0xffffff, 0xa9b1ba, 1.6));
-		const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-		sun.position.set(30, 50, 20);
-		sun.castShadow = true;
-		sun.shadow.mapSize.set(2048, 2048);
-		const s = sun.shadow.camera as THREE.OrthographicCamera;
-		s.left = s.bottom = -60; s.right = s.top = 60;
-		this.scene.add(sun);
-
-		this.scene.add(this.itemGroup, this.linkGroup, this.selBoxes);
-		this.rubber = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x000000 }));
-		this.rubber.visible = false;
-		this.scene.add(this.rubber);
-
-		new ResizeObserver(() => this.resize()).observe(host);
-		this.resize();
+		host.appendChild(this.canvas);
+		this.renderer = new PE.Renderer(this.canvas, { shadow: 4096 });
+		this.labels.className = "labels";
+		host.appendChild(this.labels);
+		this.pad.className = "walk-pad";
+		this.pad.hidden = true;
+		this.pad.innerHTML = "<i></i>";
+		host.appendChild(this.pad);
 		this.bindInput();
+		this.bindPad();
 	}
 
-	resize(): void {
-		const w = this.host.clientWidth, h = this.host.clientHeight;
-		this.renderer.setSize(w, h);
-		this.labels.setSize(w, h);
-		this.camera.aspect = w / Math.max(h, 1);
-		this.camera.updateProjectionMatrix();
+	/** 大きさは、描く時にエンジンがキャンバスに合わせる */
+	resize(): void {}
+
+	private aspect(): number {
+		return this.host.clientWidth / Math.max(this.host.clientHeight, 1);
 	}
 
-	private updateCamera(): void {
-		const sp = new THREE.Spherical(this.radius, this.phi, this.theta);
-		this.camera.position.setFromSpherical(sp).add(this.target);
-		this.camera.lookAt(this.target);
+	private camera(): View {
+		if (this.walker !== null) {
+			const w = this.walker, c = Math.cos(w.pitch);
+			return { eye: [w.x, w.y, 1.6], dir: [Math.sin(w.yaw) * c, Math.cos(w.yaw) * c, Math.sin(w.pitch)], ta: this.aspect() < 1 ? 0.78 : 0.55, near: 0.06, far: 220 };
+		}
+		const s = Math.sin(this.phi), d: V3 = [s * Math.sin(this.theta), -s * Math.cos(this.theta), Math.cos(this.phi)];
+		const eye = this.target.map((t, i) => t + d[i] * this.radius) as V3;
+		return { eye, dir: [-d[0], -d[1], -d[2]], ta: Math.tan(FOV / 2), near: Math.max(0.1, this.radius * 0.02), far: this.radius * 6 + 300 };
 	}
 
 	/** 全体が見えるようにする */
 	fit(): void {
+		if (this.walker !== null) this.walk(false);
 		const objs = this.ops.visibleObjects();
-		if (objs.length === 0) { this.target.set(0, 0, 0); this.radius = 22; return; }
-		const box = new THREE.Box3();
+		if (objs.length === 0) { this.target = [0, 0, 0]; this.radius = 22; return; }
+		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+		const add = (x: number, y: number) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
 		for (const e of objs) {
 			const p = e.getPosition();
-			box.expandByPoint(toThree(p.x, p.y, 0));
+			add(p.x, p.y);
+			if (this.isLine(e)) for (const q of this.ops.points(e)) add(q[0], q[1]);
 		}
-		box.getCenter(this.target);
-		const size = box.getSize(new THREE.Vector3());
-		// 横は窓の幅、奥行きは窓の高さに入るように（狭い窓でも左右が切れないように）
-		const vfov = this.camera.fov * Math.PI / 180;
-		const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
-		const margin = 1.5;  // 部品の大きさと名前の分（m）
-		const needW = (size.x / 2 + margin) / Math.tan(hfov / 2);
-		const needD = ((size.z / 2 + margin) / Math.tan(vfov / 2)) / Math.max(Math.cos(this.phi), 0.3);
-		this.radius = Math.max(8, needW, needD);
+		this.target = [(x0 + x1) / 2, (y0 + y1) / 2, 0];
+		// 縦長の画面で横に長いモデルは、横から見て縦に収める
+		const tall = this.aspect() < 0.8 && x1 - x0 > (y1 - y0) * 1.5;
+		if (tall && Math.abs(Math.sin(this.theta)) < 0.7) this.theta = -Math.PI / 2 + 0.25;
+		// 四隅（部品の大きさと名前の分を足す）が全部入るまで離れる
+		const margin = 1.2, th = Math.tan(FOV / 2) * 0.94, tw = th * this.aspect();
+		const cs: V3[] = [];
+		for (const x of [x0 - margin, x1 + margin]) for (const y of [y0 - margin, y1 + margin]) for (const z of [0, 1.8]) cs.push([x, y, z]);
+		const fits = (r: number): boolean => {
+			this.radius = r;
+			const { eye, dir: f } = this.camera(), l = Math.hypot(f[0], f[1]) || 1, rt: V3 = [f[1] / l, -f[0] / l, 0];
+			const up: V3 = [rt[1] * f[2], -rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]];
+			return cs.every(c => {
+				const d = c.map((v, i) => v - eye[i]), dot = (a: V3) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], z = dot(f);
+				return z > 0.5 && Math.abs(dot(rt)) < z * tw && Math.abs(dot(up)) < z * th;
+			});
+		};
+		let lo = 4, hi = 400;
+		for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
+		this.radius = Math.max(8, hi);
 	}
 
 	// ---- モデルと合わせる ----
+
+	private isLine(e: Entity): boolean {
+		const id = this.ops.defOf(e)?.id;
+		return id === "conveyor" || id === "delay";
+	}
 
 	/** 部品とつなぎを作り直す（モデルが変わった時） */
 	rebuild(): void {
@@ -165,234 +149,290 @@ export class ModelView {
 			alive.add(ent);
 			const def = this.ops.defOf(ent)!;
 			const size = ent.getSize();
-			const pts = def.id === "conveyor" || def.id === "delay" ? this.ops.points(ent) : [];
-			const key = `${def.id}|${size.x},${size.y},${size.z}|${JSON.stringify(pts)}`;
+			const pts = this.isLine(ent) ? this.ops.points(ent) : [];
+			const p0 = ent.getPosition();
+			const local = pts.map(p => [p[0] - p0.x, p[1] - p0.y] as [number, number]);
+			const key = `${def.id}|${size.x},${size.y},${size.z}|${JSON.stringify(local)}`;
 			let v = this.visuals.get(ent);
 			if (v === undefined || v.key !== key) {
-				if (v !== undefined) this.scene.remove(v.group);
-				const group = new THREE.Group();
-				let body: THREE.Group;
-				if (pts.length >= 2) {
-					const p0 = ent.getPosition();
-					const local = pts.map(p => toThree(p[0] - p0.x, p[1] - p0.y, 0));
-					body = def.id === "conveyor" ? buildConveyor(local, size.y, size.z) : buildPath(local);
-				}
-				else body = buildMesh(def.id, size.x, size.y, size.z, def.color);
-				body.traverse(o => { o.userData.entity = ent; });
-				group.add(body);
-				const div = document.createElement("div");
-				div.className = "obj-label";
-				const label = new CSS2DObject(div);
-				label.position.set(0, -0.05, size.y / 2 + 0.35);
-				group.add(label);
-				this.scene.add(group);
-				v = { group, label, key };
+				const shape = pts.length < 2 ? buildShape(def.id, size.x, size.y, size.z, def.color)
+					: def.id === "conveyor" ? buildConveyor(local, size.y, size.z) : buildPath(local);
+				const label = v?.label ?? document.createElement("div");
+				label.className = "obj-label";
+				if (v === undefined) this.labels.appendChild(label);
+				v = { shape, thing: { id: v?.thing.id ?? this.nextId++, parts: shape.parts }, p: [0, 0, 0], rz: 0, size: [size.x, size.y, size.z], label, key };
 				this.visuals.set(ent, v);
 			}
-			(v.label.element as HTMLElement).textContent = ent.getName();
-			const p = ent.getPosition();
-			v.group.position.copy(toThree(p.x, p.y, 0));
-			const o = ent.getOrientation();
-			v.group.rotation.y = pts.length >= 2 ? 0 : o.z;  // コンベヤは点がもう回っている
+			v.label.textContent = ent.getName();
+			v.p = [p0.x, p0.y, 0];
+			v.rz = pts.length >= 2 ? 0 : ent.getOrientation().z;  // コンベヤは点がもう回っている
 		}
 		for (const [ent, v] of this.visuals) {
 			if (!alive.has(ent)) {
-				this.scene.remove(v.group);
-				v.label.element.remove();
+				v.label.remove();
 				this.visuals.delete(ent);
 				this.selection.delete(ent);
 			}
 		}
-		this.rebuildLinks();
-		this.rebuildSelection();
-	}
-
-	private rebuildLinks(): void {
-		this.linkGroup.clear();
-		const mat = new THREE.LineBasicMaterial({ color: 0x202020 });
-		for (const [a, b] of this.ops.links()) {
-			const pa = this.portPos(a, true), pb = this.portPos(b, false);
-			this.linkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([pa, pb]), mat));
-			// 送る口（赤）と受ける口（緑）の小さな三角
-			const dir = pb.clone().sub(pa).normalize();
-			const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 12), new THREE.MeshBasicMaterial({ color: 0x202020 }));
-			arrow.position.copy(pb).addScaledVector(dir, -0.14);
-			arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-			this.linkGroup.add(arrow);
-			const out = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: 0xd03030 }));
-			out.position.copy(pa);
-			this.linkGroup.add(out);
+		// 指す・ぶつかる判定の世界と、建物の広さ
+		this.world = new PE.Physics(0);
+		this.owner.clear();
+		let x0 = -9, x1 = 9, y0 = -5, y1 = 5;
+		for (const [ent, v] of this.visuals) {
+			const b = PE.makeBody({ p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
+			if (b === null) continue;
+			this.world.add(b);
+			this.owner.set(b, ent);
+			x0 = Math.min(x0, b.lo[0]); x1 = Math.max(x1, b.hi[0]); y0 = Math.min(y0, b.lo[1]); y1 = Math.max(y1, b.hi[1]);
 		}
+		const g = (v: number, up: boolean) => (up ? Math.ceil(v / 2) : Math.floor(v / 2)) * 2 + (up ? 4 : -4);
+		const r = [g(x0, false), g(y0, false), g(x1, true), g(y1, true)] as const;
+		if (r.join() !== this.hallKey) { this.hallKey = r.join(); this.hall = buildHall(...r); this.bounds = [...r]; }
+		this.linkItems = this.ops.links().flatMap(([a, b]) => {
+			const pa = this.portPos(a, true, this.portPos(b, false)), pb = this.portPos(b, false, pa);
+			// くっついている部品どうしは、短い矢印だけにする
+			const d = [pb[0] - pa[0], pb[1] - pa[1]], l = Math.hypot(...d);
+			if (l < 0.5) { const u = l > 0.05 ? [d[0] / l, d[1] / l] : [1, 0], m = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2]; return this.line([m[0] - u[0] * 0.25, m[1] - u[1] * 0.25, pa[2]], [m[0] + u[0] * 0.25, m[1] + u[1] * 0.25, pa[2]], "#20262c", true); }
+			return this.line(pa, pb, "#20262c", true);
+		});
+	}
+	private bounds: [number, number, number, number] = [-12, -8, 12, 8];
+
+	/** 線 1 本（細い棒と、先の矢印、送る口の赤い印） */
+	private line(a: V3, b: V3, c: string, marks: boolean): DrawItem[] {
+		const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d);
+		if (l < 1e-4) return [];
+		const w = 0.035, q = PE.qe([0, -Math.asin(d[2] / l) * 180 / Math.PI, Math.atan2(d[1], d[0]) * 180 / Math.PI]);
+		const parts: Part[] = [{ k: "box", s: [l, w, w], c, m: "plain", b: 0, ns: true }];
+		if (marks) {
+			parts.push({ k: "cone", s: [0.2, 0.2, 0.3], at: [l / 2 - 0.15, 0, 0], r: [0, 90, 0], c, m: "plain", ns: true });
+			parts.push({ k: "ball", s: [0.13, 0.13, 0.13], at: [-l / 2, 0, 0], c: "#d03030", m: "plain", ns: true });
+		}
+		return [{ e: { parts }, p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], q }];
 	}
 
-	/** つなぎの端の位置（送る側は右の端、受ける側は左の端、高さは部品の上） */
-	private portPos(e: Entity, out: boolean): THREE.Vector3 {
-		const ent = e as DisplayEntity;
-		const def = this.ops.defOf(ent)!;
-		const pts = def.id === "conveyor" || def.id === "delay" ? this.ops.points(ent) : [];
-		const h = Math.max(ent.getSize().z, 0.1) + 0.05;
+	/** つなぎの端の位置（送る側は右の端、受ける側は左の端）。相手 to があれば、広い台では相手の正面に寄せる */
+	private portPos(e: Entity, isOut: boolean, to?: V3): V3 {
+		const ent = e as DisplayEntity, v = this.visuals.get(e);
+		const pts = this.isLine(e) ? this.ops.points(ent) : [];
+		const h = Math.max(v?.shape.top ?? ent.getSize().z, 0.1) + 0.12;
 		if (pts.length >= 2) {
-			const p = out ? pts[pts.length - 1] : pts[0];
-			return toThree(p[0], p[1], h);
+			const p = isOut ? pts[pts.length - 1] : pts[0];
+			return [p[0], p[1], h];
 		}
-		const p = ent.getPosition();
-		const s = ent.getSize();
-		const rz = ent.getOrientation().z;
-		const dx = out ? s.x / 2 : -s.x / 2;
-		return toThree(p.x + dx * Math.cos(rz), p.y + dx * Math.sin(rz), h);
-	}
-
-	private rebuildSelection(): void {
-		this.selBoxes.clear();
-		for (const ent of this.selection) {
-			const v = this.visuals.get(ent);
-			if (v === undefined) continue;
-			const b = new THREE.Box3().setFromObject(v.group.children[0]);
-			const helper = new THREE.Box3Helper(b.expandByScalar(0.06), 0xf5c400);
-			this.selBoxes.add(helper);
-		}
+		const p = ent.getPosition(), rz = ent.getOrientation().z, s = ent.getSize(), c = Math.cos(rz), n = Math.sin(rz);
+		const dx = (isOut ? 1 : -1) * s.x / 2, lim = Math.max(0, s.y / 2 - 0.5);
+		const dy = to === undefined ? 0 : clamp(-(to[0] - p.x) * n + (to[1] - p.y) * c, -lim, lim);
+		return [p.x + dx * c - dy * n, p.y + dx * n + dy * c, h];
 	}
 
 	setSelection(ents: Entity[]): void {
 		this.selection = new Set(ents);
-		this.rebuildSelection();
 		this.onSelect([...this.selection]);
 	}
 
 	/** 描くたびに: 品物の位置と、作業台のランプの色 */
 	syncDynamic(simTime: number, running: boolean): void {
+		const active = this.ops.engine.state !== "idle";
 		const ents = this.ops.engine.displayEntities();
 		for (const e of ents) {
 			try { e.updateGraphics(simTime); } catch { /* 描く前の計算の誤りは描画を止めない */ }
 		}
 		const alive = new Set<Entity>();
-		if (this.ops.engine.state !== "idle") {
+		if (active) {
 			for (const e of ents) {
 				if (!e.isGenerated() || clsName(e) !== "SimEntity") continue;
 				if (!e.getShow(simTime)) continue;
 				alive.add(e);
+				const s = e.getSize(), key = `${s.x},${s.y},${s.z}`;
 				let m = this.items.get(e);
-				if (m === undefined) {
-					const s = e.getSize();
-					m = buildItem(s.x, s.y, s.z);
+				if (m === undefined || m.key !== key) {
+					const id = this.nextId++;
+					m = { thing: { id, parts: buildItem(s.x, s.y, s.z, id) }, p: [0, 0, 0], rz: 0, key };
 					this.items.set(e, m);
-					this.itemGroup.add(m);
 				}
-				const p = e.getGlobalPosition();
-				const s = e.getSize();
-				const al = e.getAlignment();
-				// 位置合わせ（Alignment）の点が Position にある。three の箱は中心なので直す
-				m.position.copy(toThree(p.x - al.x * s.x, p.y - al.y * s.y, p.z - al.z * s.z));
-				m.rotation.y = e.getOrientation().z;
+				// 位置合わせ（Alignment）の点が Position にある。形は箱の中心が原点なので直す
+				const p = e.getGlobalPosition(), al = e.getAlignment();
+				m.p = [p.x - al.x * s.x, p.y - al.y * s.y, p.z - al.z * s.z];
+				m.rz = e.getOrientation().z;
 			}
 		}
-		// キューの品物は、FlexSim のように台の上に並べる（出口の側から詰め、いっぱいなら上に積む）
-		if (this.ops.engine.state !== "idle") {
-			for (const [ent] of this.visuals) {
-				if (this.ops.defOf(ent)?.id !== "queue") continue;
-				const od = getOutputDef(ent.constructor as never, "QueueList");
-				let list: unknown;
-				try { list = od?.get(ent, simTime); } catch { list = null; }
+		for (const e of this.items.keys())
+			if (!alive.has(e)) this.items.delete(e);
+		for (const [ent, v] of this.visuals) {
+			const id = this.ops.defOf(ent)?.id;
+			if (active && id === "queue") {
+				// キューの品物は、FlexSim のように台の上に並べる（出口の側から詰め、いっぱいなら上に積む）
+				const list = out(ent, "QueueList", simTime);
 				if (!Array.isArray(list)) continue;
-				const q = ent as DisplayEntity;
-				const qs = q.getSize(), qp = q.getPosition();
-				const cell = 0.6;
-				const cols = Math.max(1, Math.floor(qs.x / cell)), rows = Math.max(1, Math.floor(qs.y / cell));
+				const cell = 0.6, cols = Math.max(1, Math.floor(v.size[0] / cell)), rows = Math.max(1, Math.floor(v.size[1] / cell));
+				const c = Math.cos(v.rz), s = Math.sin(v.rz);
 				list.forEach((it: DisplayEntity, i: number) => {
 					const m = this.items.get(it);
 					if (m === undefined) return;
-					const layer = Math.floor(i / (cols * rows)), k = i % (cols * rows);
-					const c = k % cols, r = Math.floor(k / cols);
-					const lx = qs.x / 2 - cell / 2 - c * cell;
-					const ly = (r - (rows - 1) / 2) * cell;
-					const rz = q.getOrientation().z;
-					const x = qp.x + lx * Math.cos(rz) - ly * Math.sin(rz);
-					const y = qp.y + lx * Math.sin(rz) + ly * Math.cos(rz);
-					const h = it.getSize().z;
-					m.position.copy(toThree(x, y, 0.06 + h / 2 + layer * h));
-					m.rotation.y = rz;
+					const k = i % (cols * rows), h = it.getSize().z;
+					const lx = v.size[0] / 2 - cell / 2 - (k % cols) * cell, ly = (Math.floor(k / cols) - (rows - 1) / 2) * cell;
+					m.p = [v.p[0] + lx * c - ly * s, v.p[1] + lx * s + ly * c, v.shape.top + h / 2 + Math.floor(i / (cols * rows)) * h];
+					m.rz = v.rz;
 				});
+				v.label.textContent = list.length > 0 ? `${ent.getName()}  ${list.length}` : ent.getName();
 			}
-		}
-		// 処理中の品物（出力 obj）は、部品の上に載せる（JaamSim のモデルは処理の位置が床の高さのことが多い）
-		if (this.ops.engine.state !== "idle") {
-			for (const [ent, v] of this.visuals) {
-				const def = this.ops.defOf(ent);
-				if (def === undefined || def.id === "queue" || def.id === "conveyor" || def.id === "delay" || def.id === "sink") continue;
+			else if (active && id !== "conveyor" && id !== "delay" && id !== "sink") {
+				// 処理中の品物（出力 obj）は、部品の上に載せる（JaamSim のモデルは処理の位置が床の高さのことが多い）
 				const it = out(ent, "obj", simTime);
-				if (!(it instanceof DisplayEntity)) continue;
-				const m = this.items.get(it);
-				if (m === undefined) continue;
-				const top = new THREE.Box3().setFromObject(v.group.children[0]).max.y;
-				m.position.set(v.group.position.x, top + it.getSize().z / 2 + 0.01, v.group.position.z);
+				const m = it instanceof DisplayEntity ? this.items.get(it) : undefined;
+				if (m !== undefined) m.p = [v.p[0], v.p[1], v.shape.top + (it as DisplayEntity).getSize().z / 2 + 0.005];
+			}
+			if (v.shape.lamp !== undefined) {
+				const st = active ? (ent as unknown as { getPresentState?(t: number): string }).getPresentState?.(simTime) ?? "" : "";
+				v.shape.lamp.c = STATE_COLORS[st] ?? "#6c7176";
 			}
 		}
-		for (const [e, m] of this.items) {
-			if (!alive.has(e)) {
-				this.itemGroup.remove(m);
-				this.items.delete(e);
-			}
-		}
-		for (const [ent, v] of this.visuals) {
-			const lamp = v.group.getObjectByName("lamp") as THREE.Mesh | undefined;
-			if (lamp === undefined) continue;
-			const m = lamp.material as THREE.MeshStandardMaterial;
-			let col = 0x888888;
-			if (this.ops.engine.state !== "idle") {
-				const st = (ent as unknown as { getPresentState?(t: number): string }).getPresentState?.(simTime) ?? "";
-				col = STATE_COLORS[st] ?? 0x888888;
-			}
-			m.color.setHex(col);
-			m.emissive.setHex(running || this.ops.engine.state !== "idle" ? col : 0);
-			m.emissiveIntensity = 0.6;
-		}
+		void running;
 	}
 
 	render(): void {
-		this.updateCamera();
-		this.renderer.render(this.scene, this.camera);
-		this.labels.render(this.scene, this.camera);
+		const now = performance.now(), dt = clamp((now - this.lastFrame) / 1000, 0, 0.05);
+		// 遅い PC では、細かさを少しずつ下げる
+		if (this.lastFrame > 0 && now - this.lastFrame < 250) {
+			this.slow = Math.max(0, this.slow + (now - this.lastFrame > 28 ? 1 : -0.6));
+			if (this.slow > 50 && this.renderer.scale > 0.6) { this.renderer.scale *= 0.84; this.slow = 0; }
+		}
+		this.lastFrame = now;
+		if (this.host.clientWidth < 2 || this.host.clientHeight < 2) return;  // ほかのタブを見ている
+		if (this.walker !== null) this.stepWalk(dt);
+		const walking = this.walker !== null;
+		const list: DrawItem[] = [{ e: { id: 1, parts: this.hall.floor }, p: [0, 0, 0], q: ID }];
+		if (walking) list.push({ e: { id: 1, parts: this.hall.shell }, p: [0, 0, 0], q: ID });
+		else list.push(...this.linkItems, ...this.rubber);
+		for (const [ent, v] of this.visuals) list.push({ e: v.thing, p: v.p, q: turnZ(v.rz), sel: !walking && this.selection.has(ent) });
+		for (const m of this.items.values()) list.push({ e: m.thing, p: m.p, q: turnZ(m.rz) });
+		const cam = this.camera();
+		const focus: V3 = walking ? [cam.eye[0] + cam.dir[0] * 9, cam.eye[1] + cam.dir[1] * 9, 0] : this.target;
+		this.renderer.draw(list, cam, { sky: "factory", range: walking ? 16 : clamp(this.radius * 0.95, 9, 90), fog: walking ? 0.002 : 0 }, { focus });
+		this.placeLabels(cam);
+	}
+
+	private placeLabels(cam: View): void {
+		const w = this.host.clientWidth, h = this.host.clientHeight;
+		for (const v of this.visuals.values()) {
+			const at: V3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
+				: [v.p[0], v.p[1] - (this.isWide(v) ? v.size[1] / 2 + 0.35 : v.size[1] / 2 + 0.35), 0];
+			const q = this.renderer.project(at);
+			const far = Math.hypot(at[0] - cam.eye[0], at[1] - cam.eye[1], at[2] - cam.eye[2]) > (this.walker !== null ? 14 : 150);
+			const show = q !== null && !far && q[0] > -80 && q[0] < w + 80 && q[1] > -20 && q[1] < h + 20;
+			v.label.style.display = show ? "" : "none";
+			if (show) v.label.style.transform = `translate(-50%, -50%) translate(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px)`;
+		}
+	}
+	private isWide(v: Visual): boolean { return v.size[0] > v.size[1]; }
+
+	// ---- 歩く ----
+
+	get walking(): boolean { return this.walker !== null; }
+
+	walk(on: boolean): void {
+		if (on === this.walking) return;
+		if (on) {
+			// 手前の通路から、モデルの真ん中を向いて始める
+			const [x0, y0] = this.bounds, x = clamp(this.target[0], x0 + 2, this.bounds[2] - 2), y = y0 + 1.6;
+			this.walker = { x, y, yaw: 0, pitch: -0.08 };
+			this.setSelection([]);
+			this.canvas.focus({ preventScroll: true });
+		}
+		else this.walker = null;
+		this.stick = [0, 0];
+		this.pad.hidden = !on || !matchMedia("(pointer: coarse)").matches;
+		this.onWalk(on);
+	}
+
+	private stepWalk(dt: number): void {
+		const w = this.walker!, k = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0);
+		let f = k("w", "arrowup") - k("s", "arrowdown") + this.stick[1], r = k("d", "arrowright") - k("a", "arrowleft") + this.stick[0];
+		const l = Math.hypot(f, r);
+		if (l < 0.05) return;
+		if (l > 1) { f /= l; r /= l; }
+		const v = 2.4 * dt, s = Math.sin(w.yaw), c = Math.cos(w.yaw);
+		let dx = (s * f + c * r) * v, dy = (c * f - s * r) * v;
+		// 部品にぶつかったら、面に沿ってすべる
+		for (let i = 0; i < 3; i++) {
+			const d = Math.hypot(dx, dy);
+			if (d < 1e-6) break;
+			let hit: V3 | null = null;
+			for (const [ox, h] of [[0, 0.3], [0.22, 0.6], [-0.22, 0.6], [0, 1.1]]) {
+				const q = this.world.ray([w.x - dy / d * ox, w.y + dx / d * ox, h], [dx / d, dy / d, 0], 0.3 + d);
+				if (q !== null) { hit = q.n; break; }
+			}
+			if (hit === null) break;
+			const n = Math.hypot(hit[0], hit[1]) || 1, nx = hit[0] / n, ny = hit[1] / n, into = dx * nx + dy * ny;
+			if (into >= 0) break;
+			dx -= nx * into; dy -= ny * into;
+			if (i === 2) { dx = 0; dy = 0; }
+		}
+		const [x0, y0, x1, y1] = this.bounds;
+		w.x = clamp(w.x + dx, x0 + 0.5, x1 - 0.5);
+		w.y = clamp(w.y + dy, y0 + 0.5, y1 - 0.5);
+	}
+
+	private bindPad(): void {
+		const knob = this.pad.firstElementChild as HTMLElement;
+		const set = (ev: PointerEvent | null) => {
+			let x = 0, y = 0;
+			if (ev !== null) {
+				const r = this.pad.getBoundingClientRect();
+				x = (ev.clientX - r.left) / r.width * 2 - 1; y = (ev.clientY - r.top) / r.height * 2 - 1;
+				const l = Math.max(1, Math.hypot(x, y)); x /= l; y /= l;
+			}
+			this.stick = [x, -y];
+			knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+		};
+		let id: number | null = null;
+		this.pad.addEventListener("pointerdown", ev => { id = ev.pointerId; this.pad.setPointerCapture(id); set(ev); ev.preventDefault(); });
+		this.pad.addEventListener("pointermove", ev => { if (ev.pointerId === id) set(ev); });
+		for (const n of ["pointerup", "pointercancel"] as const) this.pad.addEventListener(n, () => { id = null; set(null); });
 	}
 
 	// ---- 操作 ----
 
-	private ndc(ev: { clientX: number; clientY: number }): THREE.Vector2 {
-		const r = this.renderer.domElement.getBoundingClientRect();
-		return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+	private ray(ev: { clientX: number; clientY: number }): { o: V3; d: V3 } {
+		const r = this.canvas.getBoundingClientRect();
+		return this.renderer.ray(ev.clientX - r.left, ev.clientY - r.top);
 	}
 
 	/** 画面の点の下の床の位置（JaamSim の x, y） */
 	floorAt(ev: { clientX: number; clientY: number }): [number, number] | null {
-		this.raycaster.setFromCamera(this.ndc(ev), this.camera);
-		const hit = this.raycaster.ray.intersectPlane(this.floor, new THREE.Vector3());
-		return hit === null ? null : [hit.x, -hit.z];
+		const { o, d } = this.ray(ev);
+		if (d[2] > -1e-4) return null;
+		const t = -o[2] / d[2];
+		return [o[0] + d[0] * t, o[1] + d[1] * t];
 	}
 
 	pick(ev: { clientX: number; clientY: number }): Entity | null {
-		this.raycaster.setFromCamera(this.ndc(ev), this.camera);
-		const objs: THREE.Object3D[] = [];
-		for (const v of this.visuals.values()) objs.push(v.group);
-		const hits = this.raycaster.intersectObjects(objs, true);
-		for (const h of hits) {
-			const e = h.object.userData.entity as Entity | undefined;
-			if (e !== undefined) return e;
-		}
-		return null;
+		const { o, d } = this.ray(ev), h = this.world.ray(o, d, 5000);
+		return h === null ? null : this.owner.get(h.b) ?? null;
 	}
 
 	private bindInput(): void {
-		const el = this.renderer.domElement;
+		const el = this.canvas;
 		el.tabIndex = 0;
-		let mode: "none" | "pan" | "rotate" | "move" | "link" | "unlink" = "none";
+		let mode: "none" | "pan" | "rotate" | "move" | "link" | "unlink" | "look" = "none";
 		let last = { x: 0, y: 0 };
 		let start = { x: 0, y: 0 };
 		let dragEnt: Entity | null = null;
 		let grab: [number, number] = [0, 0];
 		let moved = false;
+		const fingers = new Map<number, { x: number; y: number }>();
+		let pinch: { x: number; y: number; d: number } | null = null;
 
 		window.addEventListener("keydown", ev => {
 			if ((ev.target as HTMLElement).closest("input, textarea, select")) return;
+			if (ev.ctrlKey || ev.metaKey) return;
 			this.keys.add(ev.key.toLowerCase());
+			if (this.walking) {
+				if (ev.key === "Escape") this.walk(false);
+				if (ev.key.startsWith("Arrow")) ev.preventDefault();
+				return;
+			}
 			if (ev.key === "Delete" || ev.key === "Backspace") {
 				for (const e of this.selection) this.ops.remove(e);
 				this.setSelection([]);
@@ -403,10 +443,15 @@ export class ModelView {
 
 		el.addEventListener("contextmenu", ev => ev.preventDefault());
 		el.addEventListener("pointerdown", ev => {
-			el.focus();
-			el.setPointerCapture(ev.pointerId);
+			el.focus({ preventScroll: true });
+			try { el.setPointerCapture(ev.pointerId); } catch { /* もう離れている */ }
+			if (ev.pointerType === "touch") {
+				fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+				if (fingers.size > 1) { mode = "none"; dragEnt = null; pinch = null; return; }
+			}
 			last = start = { x: ev.clientX, y: ev.clientY };
 			moved = false;
+			if (this.walking) { mode = "look"; return; }
 			if (ev.button === 2 || (ev.button === 0 && ev.altKey)) { mode = "rotate"; return; }
 			if (ev.button === 1) { mode = "pan"; return; }
 			const hit = this.pick(ev);
@@ -432,19 +477,35 @@ export class ModelView {
 			mode = "pan";
 		});
 		el.addEventListener("pointermove", ev => {
+			if (fingers.has(ev.pointerId)) fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+			if (fingers.size > 1) {
+				if (this.walking) return;
+				const [a, b] = [...fingers.values()], now = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
+				if (pinch !== null) {
+					this.theta -= (now.x - pinch.x) * 0.006;
+					this.phi = clamp(this.phi - (now.y - pinch.y) * 0.006, 0.05, 1.5);
+					this.radius = clamp(this.radius * pinch.d / now.d, 2, 400);
+				}
+				pinch = now;
+				return;
+			}
 			const dx = ev.clientX - last.x, dy = ev.clientY - last.y;
 			last = { x: ev.clientX, y: ev.clientY };
 			if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 3) moved = true;
-			if (mode === "rotate") {
+			if (mode === "look" && this.walker !== null) {
+				const k = ev.pointerType === "touch" ? 0.0052 : 0.0035;
+				this.walker.yaw -= dx * k;
+				this.walker.pitch = clamp(this.walker.pitch + dy * k, -1.2, 1.1);
+			}
+			else if (mode === "rotate") {
 				this.theta -= dx * 0.006;
-				this.phi = Math.min(1.5, Math.max(0.05, this.phi - dy * 0.006));
+				this.phi = clamp(this.phi - dy * 0.006, 0.05, 1.5);
 			}
 			else if (mode === "pan") {
-				const scale = this.radius * 0.0016;
-				const right = new THREE.Vector3(Math.cos(this.theta), 0, -Math.sin(this.theta));
-				const fwd = new THREE.Vector3(-Math.sin(this.theta), 0, -Math.cos(this.theta));
 				// 床をつかんで動かす感じ（右へドラッグすると床が右へ、下へドラッグすると手前へ）
-				this.target.addScaledVector(right, -dx * scale).addScaledVector(fwd, dy * scale / Math.cos(Math.min(this.phi, 1.2)));
+				const scale = this.radius * 0.0016, c = Math.cos(this.theta), s = Math.sin(this.theta);
+				const r = -dx * scale, f = dy * scale / Math.cos(Math.min(this.phi, 1.2));
+				this.target = [this.target[0] + c * r - s * f, this.target[1] + s * r + c * f, this.target[2]];
 			}
 			else if (mode === "move" && dragEnt !== null && moved) {
 				const f = this.floorAt(ev);
@@ -463,12 +524,15 @@ export class ModelView {
 				const f = this.floorAt(ev);
 				if (f === null) return;
 				const a = this.portPos(dragEnt, true);
-				this.rubber.geometry.setFromPoints([a, toThree(f[0], f[1], a.y)]);
-				this.rubber.visible = true;
+				this.rubber = this.line(a, [f[0], f[1], a[2]], mode === "link" ? "#1f6fb2" : "#c03030", false);
 			}
 		});
-		el.addEventListener("pointerup", ev => {
-			if ((mode === "link" || mode === "unlink") && dragEnt !== null) {
+		const end = (ev: PointerEvent) => {
+			const many = fingers.size > 1;
+			fingers.delete(ev.pointerId);
+			pinch = null;
+			if (many) { mode = "none"; return; }
+			if (ev.type === "pointerup" && (mode === "link" || mode === "unlink") && dragEnt !== null) {
 				const to = this.pick(ev);
 				if (to !== null && to !== dragEnt) {
 					if (mode === "link") {
@@ -480,8 +544,8 @@ export class ModelView {
 						this.ops.disconnect(to, dragEnt);
 					}
 				}
-				this.rubber.visible = false;
 			}
+			this.rubber = [];
 			if (mode === "pan" && !moved && ev.button === 0) this.setSelection([]);
 			if (mode === "rotate" && !moved && ev.button === 2) {
 				const hit = this.pick(ev);
@@ -491,20 +555,23 @@ export class ModelView {
 			if (mode === "move" && moved) this.ops.engine.changed();
 			mode = "none";
 			dragEnt = null;
-		});
+		};
+		el.addEventListener("pointerup", end);
+		el.addEventListener("pointercancel", end);
 		el.addEventListener("dblclick", ev => {
+			if (this.walking) return;
 			const hit = this.pick(ev);
 			if (hit !== null) this.onDoubleClick(hit);
 		});
 		el.addEventListener("wheel", ev => {
 			ev.preventDefault();
+			if (this.walking) return;
 			// カーソルの下に向かって寄る
 			const f = this.floorAt(ev);
-			const k = Math.exp(ev.deltaY * 0.0012);
-			const nr = Math.min(400, Math.max(2, this.radius * k));
+			const nr = clamp(this.radius * Math.exp(ev.deltaY * 0.0012), 2, 400);
 			if (f !== null) {
-				const p = toThree(f[0], f[1], 0);
-				this.target.lerp(p, 1 - nr / this.radius);
+				const k = 1 - nr / this.radius;
+				this.target = [this.target[0] + (f[0] - this.target[0]) * k, this.target[1] + (f[1] - this.target[1]) * k, 0];
 			}
 			this.radius = nr;
 		}, { passive: false });

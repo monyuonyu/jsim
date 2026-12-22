@@ -97,6 +97,7 @@ const ICONS = {
 	run: `<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#2f9e44"/></svg>`,
 	stop: `<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="#c92a2a"/></svg>`,
 	step: `<svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7z" fill="#2f9e44"/><rect x="16" y="5" width="3" height="14" fill="#2f9e44"/></svg>`,
+	walk: ic(`<circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l3-6-2-3 1-5 4 3 3 1M12 15l3 2 1 4M11 7l-4 3v3"/>`),
 	fit: ic(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`),
 };
 
@@ -111,6 +112,7 @@ function buildMenus(): void {
 			{ label: t("Save As..."), run: () => saveModel(true) },
 			"-",
 			{ label: t("Open Sample Model"), run: sampleModel },
+			{ label: t("Open Warehouse Sample"), run: warehouseSample },
 		]],
 		[t("Edit"), [
 			{ label: t("Undo"), key: "Ctrl+Z", run: undo },
@@ -124,6 +126,7 @@ function buildMenus(): void {
 		]],
 		[t("View"), [
 			{ label: t("Fit Model in View"), key: "F", run: () => view.fit() },
+			{ label: t("Walk Through the Model"), run: () => walk() },
 			{ label: t("Model"), run: () => showTab("model") },
 			{ label: t("Dashboard"), run: () => showTab("dash") },
 			"-",
@@ -185,6 +188,7 @@ function buildToolbar(): void {
 	btn("save", t("Save"), () => saveModel(false));
 	sep();
 	btn("fit", t("Fit"), () => view.fit());
+	btn("walk", t("Walk"), () => walk());
 	sep();
 	btn("reset", t("Reset"), () => engine.reset());
 	btn("run", t("Run"), run);
@@ -368,12 +372,13 @@ async function saveModel(as: boolean): Promise<boolean> {
 async function sampleModel(): Promise<void> {
 	if (!(await confirmDiscard())) return;
 	engine.newModel();
-	const src = ops.place("source", -8, 0);
-	const q = ops.place("queue", -4, 0);
-	const p1 = ops.place("processor", 0, 2);
-	const p2 = ops.place("processor", 0, -2);
-	const conv = ops.place("conveyor", 5, 0);
-	const sink = ops.place("sink", 10, 0);
+	const src = ops.place("source", -5.8, 0);
+	const q = ops.place("queue", -4.3, 0);
+	engine.setInput(q, "Size", "1.8 4.8 0.1 m");
+	const p1 = ops.place("processor", -2.6, 1.4);
+	const p2 = ops.place("processor", -2.6, -1.4);
+	const conv = ops.place("conveyor", 1.5, 0);
+	const sink = ops.place("sink", 4.6, 0);
 	ops.setTime(src, "InterArrivalTime", { kind: "exp", params: [6], unit: "s" });
 	ops.setTime(p1, "ServiceTime", { kind: "tri", params: [8, 10, 14], unit: "s" });
 	ops.setTime(p2, "ServiceTime", { kind: "tri", params: [8, 10, 14], unit: "s" });
@@ -385,6 +390,50 @@ async function sampleModel(): Promise<void> {
 	ops.connect(conv, sink);
 	modelReplaced(null, null);
 }
+
+/** 見本（倉庫）: 入荷 2 口 → 仮置き → 検品 3 台 → 曲がったコンベヤ → 梱包 2 台 → 出荷 2 口 */
+async function warehouseSample(): Promise<void> {
+	if (!(await confirmDiscard())) return;
+	engine.newModel();
+	const at = (id: string, name: string, x: number, y: number) => { const e = ops.place(id, x, y); ops.rename(e, name); return e; };
+	const path = (name: string, pts: [number, number][], sec: number) => {
+		const e = at("conveyor", name, (pts[0][0] + pts[pts.length - 1][0]) / 2, (pts[0][1] + pts[pts.length - 1][1]) / 2);
+		engine.setInput(e, "Points", pts.map(p => `{ ${p[0]} ${p[1]} 0.9 m }`).join(" "));
+		engine.setInput(e, "TravelTime", `${sec} s`);
+		return e;
+	};
+	const table = (name: string, x: number, y: number, sx: number, sy: number) => { const e = at("queue", name, x, y); engine.setInput(e, "Size", `${sx} ${sy} 0.1 m`); return e; };
+	// 部品の端と端がぴったり付くように置く
+	const in1 = at("source", t("Inbound") + "1", -15.6, 4.6), in2 = at("source", t("Inbound") + "2", -15.6, -4.6);
+	const c1 = path(t("InLine") + "1", [[-15, 4.6], [-9, 4.6], [-9, 2], [-6, 2]], 14), c2 = path(t("InLine") + "2", [[-15, -4.6], [-9, -4.6], [-9, -2], [-6, -2]], 14);
+	const buf = table(t("Buffer"), -5.1, 0, 1.8, 7.2);
+	const insp = [2.6, 0, -2.6].map((y, i) => at("processor", t("Inspection") + (i + 1), -3.4, y));
+	const mains = [path(t("MainLine") + "1", [[-2.6, 2.6], [3, 2.6]], 9), path(t("MainLine") + "2", [[-2.6, 0], [3, 0]], 9), path(t("MainLine") + "3", [[-2.6, -2.6], [3, -2.6]], 9)];
+	const wait = table(t("PackBuffer"), 3.9, 0, 1.8, 7.2);
+	const packs = [1.8, -1.8].map((y, i) => at("processor", t("Packing") + (i + 1), 5.6, y));
+	const o1 = path(t("OutLine") + "1", [[6.4, 1.8], [9, 1.8], [9, 4.6], [14, 4.6]], 14), o2 = path(t("OutLine") + "2", [[6.4, -1.8], [9, -1.8], [9, -4.6], [14, -4.6]], 14);
+	const s1 = at("sink", t("Outbound") + "1", 14.6, 4.6), s2 = at("sink", t("Outbound") + "2", 14.6, -4.6);
+	for (const s of [in1, in2]) ops.setTime(s, "InterArrivalTime", { kind: "exp", params: [9], unit: "s" });
+	for (const p of insp) ops.setTime(p, "ServiceTime", { kind: "tri", params: [8, 12, 18], unit: "s" });
+	for (const p of packs) ops.setTime(p, "ServiceTime", { kind: "tri", params: [6, 8, 12], unit: "s" });
+	const links: [import("../../src/jaamsim/internal.ts").Entity, import("../../src/jaamsim/internal.ts").Entity][] = [
+		[in1, c1], [in2, c2], [c1, buf], [c2, buf], [buf, insp[0]], [buf, insp[1]], [buf, insp[2]],
+		[insp[0], mains[0]], [insp[1], mains[1]], [insp[2], mains[2]], [mains[0], wait], [mains[1], wait], [mains[2], wait], [wait, packs[0]], [wait, packs[1]],
+		[packs[0], o1], [packs[1], o2], [o1, s1], [o2, s2]];
+	for (const [a, b] of links) ops.connect(a, b);
+	modelReplaced(null, null);
+}
+
+/** 歩く・上から見るの切り替え */
+function walk(): void {
+	showTab("model");
+	view.walk(!view.walking);
+}
+view.onWalk = on => {
+	tb.walk.classList.toggle("on", on);
+	if (on) toast(matchMedia("(pointer: coarse)").matches ? t("Walk with the stick at the lower left. Drag to look around.")
+		: t("Walk with W A S D or the arrow keys. Drag to look around. Esc to return."));
+};
 
 /** 表示の言語を変える（読み直すので、今のモデルを持ち越す） */
 function switchLang(code: string): void {
@@ -408,7 +457,7 @@ function restoreCarried(): boolean {
 }
 
 // ---- つなぎ込み ----
-view.onSelect = sel => props.show(sel);
+view.onSelect = sel => { props.show(sel); $("app").classList.toggle("has-selection", sel.length > 0); };
 
 // 右クリックのメニュー
 function contextMenu(items: [string, () => void][], x: number, y: number): void {
@@ -542,6 +591,8 @@ window.addEventListener("keydown", ev => {
 	if (ev.ctrlKey && ev.key.toLowerCase() === "o") { ev.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); void openModel(); return; }
 	if (ev.ctrlKey && ev.key.toLowerCase() === "n") { ev.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); void newModel(); return; }
 	if ((ev.target as HTMLElement).closest("input, textarea, select")) return;
+	// 歩いている間は、文字のキーは歩くのに使う（実行・停止の空白だけは効かせる）
+	if (view.walking && ev.key !== " ") return;
 	if (ev.ctrlKey && ev.key.toLowerCase() === "a") { ev.preventDefault(); view.setSelection(ops.visibleObjects()); }
 	else if (ev.ctrlKey && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
 	else if (ev.ctrlKey && ev.key.toLowerCase() === "y") { ev.preventDefault(); redo(); }
@@ -587,7 +638,11 @@ buildToolbar();
 buildLibrary();
 props.show([]);
 updateButtons();
-if (!restoreCarried() && new URLSearchParams(location.search).has("sample")) void sampleModel();
+if (!restoreCarried()) {
+	const demo = new URLSearchParams(location.search).get("sample") ?? document.querySelector<HTMLMetaElement>("meta[name=jsim-demo]")?.content;
+	if (demo === "warehouse") void warehouseSample().then(() => { if (document.querySelector("meta[name=jsim-demo]")) engine.run(); });
+	else if (demo !== undefined) void sampleModel();
+}
 
 // ---- 描く ----
 let prev = performance.now();

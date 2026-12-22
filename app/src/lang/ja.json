@@ -184,5 +184,19 @@
 	"Close without saving": "保存しないで閉じる",
 	"Discard": "捨てる",
 	"The run has reached the stop time. Extend the stop time, or reset.": "停止時間に達しています。停止時間を延ばすか、リセットしてください。",
-	"The run was reset to undo the change.": "元に戻すため、実行の結果はリセットしました。"
+	"The run was reset to undo the change.": "元に戻すため、実行の結果はリセットしました。",
+	"Walk": "歩く",
+	"Walk Through the Model": "モデルの中を歩く",
+	"Open Warehouse Sample": "見本（倉庫）を開く",
+	"Walk with W A S D or the arrow keys. Drag to look around. Esc to return.": "W A S D か矢印で歩き、ドラッグで見回します。Esc で戻ります。",
+	"Inbound": "入荷",
+	"InLine": "入荷ライン",
+	"Buffer": "仮置き",
+	"Inspection": "検品",
+	"MainLine": "本線",
+	"PackBuffer": "梱包待ち",
+	"Packing": "梱包",
+	"OutLine": "出荷ライン",
+	"Outbound": "出荷",
+	"Walk with the stick at the lower left. Drag to look around.": "左下のスティックで歩き、画面をなぞって見回します。もう一度「歩く」で戻ります。"
 }

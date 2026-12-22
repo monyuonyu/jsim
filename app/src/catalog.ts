@@ -52,7 +52,7 @@ const STATE_STATS: StatDef[] = [
 export const CATALOG: ObjDef[] = [
 	{
 		id: "source", cls: "EntityGenerator", label: "Source", category: "fixed",
-		size: [1.2, 1.2, 0.8], direct: false, output: true,
+		size: [1.2, 1.2, 0.9], direct: false, output: true,
 		props: [
 			{ key: "InterArrivalTime", label: "Inter-arrival time", kind: "time" },
 			{ key: "FirstArrivalTime", label: "First arrival time", kind: "time" },
@@ -81,7 +81,7 @@ export const CATALOG: ObjDef[] = [
 	},
 	{
 		id: "processor", cls: "Server", label: "Processor", category: "fixed",
-		size: [1.6, 1.4, 1.1], direct: false, output: true,
+		size: [1.6, 1.4, 0.9], direct: false, output: true,
 		props: [
 			{ key: "ServiceTime", label: "Process time", kind: "time" },
 		],
