@@ -15,6 +15,17 @@ if (process.argv.includes(SOFT_GL)) {
 	app.commandLine.appendSwitch("use-angle", "swiftshader");
 }
 
+// 前の名前（jsim-web）の時に保存した設定と API キーを引き継ぐ。保存場所はアプリの名前で決まる
+const oldData = path.join(app.getPath("appData"), "jsim-web");
+if (!fs.existsSync(app.getPath("userData")) && fs.existsSync(oldData)) {
+	try {
+		fs.renameSync(oldData, app.getPath("userData"));
+	}
+	catch {
+		// 動かせなければ、はじめて使う時と同じに始める
+	}
+}
+
 let win = null;
 const ROOT = path.join(__dirname, "..", "dist", "app");
 

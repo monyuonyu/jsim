@@ -1,7 +1,7 @@
 # JaamSim → TypeScript 移植の約束ごと
 
 元: `~/jaamsim-src`（JaamSim v2026-05、Java。`src/main/java/com/jaamsim/`）
-先: `~/jsim-web/src/jaamsim/`（TypeScript）
+先: `~/jsim/src/jaamsim/`（TypeScript）
 
 目的は **Java 版と同じ結果を出すこと**（同じモデルを流して、数が小数の最後の桁まで一致する）。
 見た目の書き直しや改良は、移植が終わって一致を確かめた後にする。移植の段階では、書き換えたくなっても元の作りに合わせる。

@@ -1,5 +1,5 @@
 {
-  "name": "jsim-web",
+  "name": "jsim",
   "version": "0.3.1",
   "private": true,
   "description": "JaamSim を TypeScript に移したもの（ウェブと Electron で動く、日本語のシミュレーター）",

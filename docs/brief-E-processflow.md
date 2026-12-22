@@ -1,15 +1,15 @@
 # まとまり E（ProcessFlow）の移植の決めごと（担当者どうしで共通）
 
 ## 必ず読むもの
-- /home/shota/jsim-web/docs/PORTING.md（全部。特に 2〜7 と 10）
+- docs/PORTING.md（全部。特に 2〜7 と 10）
 - 手本（もう移したもの。書き方をこれに合わせる）:
-  /home/shota/jsim-web/src/jaamsim/ProcessFlow/ の LinkedComponent.ts, AbstractStateUserEntity.ts, StateUserEntity.ts, Device.ts,
+  src/jaamsim/ProcessFlow/ の LinkedComponent.ts, AbstractStateUserEntity.ts, StateUserEntity.ts, Device.ts,
   LinkedDevice.ts, LinkedService.ts, Queue.ts, EntStorage.ts, MappedTreeSet.ts, ProcessorData.ts,
   Linkable.ts, EntityGen.ts, QueueUser.ts, EntContainer.ts
 - ほかの担当の物はかなり移し終わっている（src/jaamsim/ の basicsim, Graphics, states, input, Samples, units, math,
   resourceObjects, BasicObjects, Statistics, StringProviders, EntityProviders, BooleanProviders ...）。
   import する関数・コンストラクタの名前と引数は、**実物の .ts を開いて**合わせる（Java の多重定義を別の名前にしている所がある。
-  /home/shota/jsim-web/docs/renamed.md も見る）。まだ無い物は Java と同じ名前・同じパスで import してよい。
+  docs/renamed.md も見る）。まだ無い物は Java と同じ名前・同じパスで import してよい。
 
 ## 目的
 Java 版と**まったく同じ結果**。事象の予約の順番（scheduleTicks の優先度・FIFO/LIFO）、乱数を引く順番、状態の切り替えの順番、
@@ -62,7 +62,7 @@ Java 版と**まったく同じ結果**。事象の予約の順番（scheduleTic
 - MappedTreeSet・JIterator・JavaHashOrder（Java の HashMap<String,…> を回す順番を再現）は MappedTreeSet.ts にある。
   **HashMap/HashSet を回して、その順番が結果に効く所**は、キーが文字列なら JavaHashOrder を使う。それ以外は `// TODO(順番): …`。
   LinkedHashMap は Map（入れた順）でよい。TreeMap/TreeSet は java/collections.ts。
-- 自分で多重定義を分けて名前を変えたら /home/shota/jsim-web/docs/renamed.md の末尾に 1 行追記
+- 自分で多重定義を分けて名前を変えたら docs/renamed.md の末尾に 1 行追記
   （形式: `- \`クラス.元の名前(引数の型)\` → \`新しい名前\`（理由）（担当: E）`）。ファイル全体を書き直さない。
 
 ## 描画（PORTING 7）
@@ -75,10 +75,10 @@ Java 版と**まったく同じ結果**。事象の予約の順番（scheduleTic
 - git のコミットはしない。
 
 ## 後回し・自信のない所
-`// TODO(移植): 理由` と書き、/home/shota/jsim-web/docs/todo-E.md の末尾に `- ファイル名: 内容` を 1 行ずつ追記。
+`// TODO(移植): 理由` と書き、docs/todo-E.md の末尾に `- ファイル名: 内容` を 1 行ずつ追記。
 
 ## 確かめ
-`cd /home/shota/jsim-web && npx tsc --noEmit --pretty false 2>&1 | grep -E "ProcessFlow/(ファイル名|…)"` で、自分のファイルの誤りを直す。
+`cd jsim && npx tsc --noEmit --pretty false 2>&1 | grep -E "ProcessFlow/(ファイル名|…)"` で、自分のファイルの誤りを直す。
 まだ無いほかの担当のファイル（Cannot find module）と、それから連なる誤りは気にしない。
 ほかの担当のファイルの誤り（例: EntityProvInput の isValid が private で Input<unknown> に渡せない）は直さずに報告へ。
 

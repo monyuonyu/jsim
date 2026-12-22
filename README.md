@@ -1,4 +1,4 @@
-# jsim-web
+# jsim
 
 物流・生産の流れを試せる、日本語の離散事象シミュレーター（FlexSim のようなもの）を目指して作っている。
 土台は [JaamSim](https://github.com/jaamsim/jaamsim)（Java、Apache-2.0）。これを TypeScript に全部移し、
@@ -17,7 +17,7 @@
 
 ## ダウンロード
 
-**まだ作りかけで、正式なリリースはありません。** 画面つきの試用版（プレリリース。Windows のインストーラーと Linux の AppImage）を [Releases](https://github.com/monyuonyu/jsim-web/releases) に置いています。画面や機能は変わることがあります。
+**まだ作りかけで、正式なリリースはありません。** 画面つきの試用版（プレリリース。Windows のインストーラーと Linux の AppImage）を [Releases](https://github.com/monyuonyu/jsim/releases) に置いています。画面や機能は変わることがあります。
 
 ## 動かし方（今できること）
 
