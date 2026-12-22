@@ -263,5 +263,6 @@
 	"The size looks wrong. Check the unit.": "大きさがおかしいようです。単位を確かめてください。",
 	"This shape is heavy. The view may become slow.": "重い形です。画面の動きが遅くなるかもしれません。",
 	"Could not read {0}: {1}": "{0} を読めませんでした: {1}",
-	"The model is too large to carry over. Save it, change the language, and open it again.": "モデルが大きくて持ち越せません。保存してから言葉を変え、開き直してください。"
+	"The model is too large to carry over. Save it, change the language, and open it again.": "モデルが大きくて持ち越せません。保存してから言葉を変え、開き直してください。",
+	"The file was not saved.": "ファイルは保存されませんでした。"
 }

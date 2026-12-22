@@ -313,12 +313,31 @@ function buildLibrary(): void {
 	}
 }
 
+/** ページの中に出す確かめの窓。input があれば文字の欄も出す。やめたら null（埋め込まれたページでは confirm・prompt が出ないことがある） */
+function dialog(message: string, ok: string, input?: string): Promise<string | null> {
+	return new Promise(done => {
+		const make = (tag: string, cls: string, text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+		const back = make("div", "ai-modal-back"), box = make("div", "ai-modal"), row = make("div", "ai-buttons"), field = document.createElement("input");
+		const cancel = make("button", "", t("Cancel")), yes = make("button", "primary", ok), close = (r: string | null) => { back.remove(); done(r); };
+		box.append(make("div", "ai-modal-title", message));
+		if (input !== undefined) { field.value = input; box.append(field); }
+		row.append(make("span", "ai-spacer"), cancel, yes);
+		box.append(row);
+		back.append(box);
+		document.body.append(back);
+		cancel.onclick = () => close(null);
+		yes.onclick = () => close(field.value);
+		back.onkeydown = ev => { ev.stopPropagation(); if (ev.key === "Escape") close(null); if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); close(field.value); } };
+		(input !== undefined ? field : yes).focus();
+	});
+}
+
 // ---- ファイル ----
 /** 変更を捨ててよいか。アプリでは本体の側の窓で聞く（同期の confirm だと、その間に閉じる要求に応えられない） */
 async function confirmDiscard(): Promise<boolean> {
 	if (!isDirty(true)) return true;
 	if (host?.ask) return (await host.ask(t("Discard the changes to the present model?"), [t("Discard"), t("Cancel")])) === 0;
-	return confirm(t("Discard the changes to the present model?"));
+	return (await dialog(t("Discard the changes to the present model?"), t("Discard"))) !== null;
 }
 
 /** 別のモデルにした時の後始末 */
@@ -422,16 +441,28 @@ async function saveModel(as: boolean): Promise<boolean> {
 	}
 	let name = fileName ?? "model.cfg";
 	if (as || fileName === null) {
-		const n = prompt(t("File name"), name);
+		const n = await dialog(t("File name"), t("Save"), name);
 		if (!n) return false;
 		name = n.endsWith(".cfg") ? n : n + ".cfg";
 	}
 	const text = fullText();
-	const a = document.createElement("a");
-	a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-	a.download = name;
-	a.click();
-	URL.revokeObjectURL(a.href);
+	// claude.ai のアーティファクトの中では、そこの窓口で保存する
+	const claude = (window as unknown as { claude?: { use(n: string): Promise<{ save(f: { filename: string; data: Blob }): Promise<unknown> } | null> } }).claude;
+	const blob = new Blob([text], { type: "text/plain" }), dl = claude === undefined ? null : await claude.use("downloads").catch(() => null);
+	if (dl !== null) {
+		// .cfg は渡せない所なので .txt を付ける。開く時は、そのまま読める
+		try { await dl.save({ filename: name.replace(/\.cfg$/, "") + ".cfg.txt", data: blob }); }
+		catch { toast(t("The file was not saved.")); return false; }
+	}
+	else {
+		const a = document.createElement("a");
+		a.href = URL.createObjectURL(blob);
+		a.download = name;
+		document.body.append(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+	}
 	fileName = name;
 	history.markSaved();
 	updateButtons();
@@ -539,7 +570,7 @@ view.onSelect = sel => {
 ops.assets.onReady = () => { view.rebuild(); view.fit(); };
 ops.assets.onError = toast;
 view.onDropFiles = (files, x, y) => {
-	const cfg = files.find(f => /\.cfg$/i.test(f.name));
+	const cfg = files.find(f => /\.cfg(\.txt)?$/i.test(f.name));
 	if (cfg !== undefined) void confirmDiscard().then(async ok => { if (ok) loadText(await cfg.text(), cfg.name, null); });
 	else if (files.some(f => canImport(f.name))) void import3d(files, [Math.round(x * 4) / 4, Math.round(y * 4) / 4], null);
 	else toast(t("Choose a STEP, IGES, BREP, STL, OBJ or glTF file."));
