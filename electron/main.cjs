@@ -75,7 +75,7 @@ function selfTest(out) {
 				if (!j) return "no jsim: " + document.body.innerText.slice(0, 300);
 				document.querySelectorAll(".menu-item").forEach(m => { if (m.textContent.includes("サンプル") || m.textContent.includes("Sample")) m.click(); });
 				j.engine.speed = 60; j.engine.run();
-				return "gl=" + (j.view.renderer.getContext().getParameter(j.view.renderer.getContext().VERSION));
+				return "gl=" + (j.view.renderer.gl.getParameter(j.view.renderer.gl.VERSION));
 			})()`);
 			logs.push("[selftest] " + info);
 			await wait(6000);

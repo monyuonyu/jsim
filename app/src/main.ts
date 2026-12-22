@@ -773,6 +773,7 @@ let dashTimer = 0;
 function frame(now: number): void {
 	const dt = (now - prev) / 1000;
 	prev = now;
+	requestAnimationFrame(frame);   // 先に次を頼む（描く所で誤りが出ても、画面を止めない）
 	try { engine.advance(dt); }
 	catch (ex) { engine.stop(); toast(ex instanceof Error ? ex.message : String(ex)); }
 	view.syncDynamic(engine.simTime(), engine.state === "running");
@@ -783,7 +784,10 @@ function frame(now: number): void {
 	if (statTimer > 0.25) { statTimer = 0; props.updateStats(); }
 	dashTimer += dt;
 	if (dashTimer > 0.5) { dashTimer = 0; dash.draw(); }
-	requestAnimationFrame(frame);
 }
+// GPU が切れたままになった時は、知らせる（たいていは数秒で自動で戻る）
+view.canvas.addEventListener("webglcontextlost", () => setTimeout(() => {
+	if (view.renderer.gl.isContextLost()) toast(t("3D graphics have stopped. Save the model and reopen it."));
+}, 8000));
 requestAnimationFrame(frame);
 (window as unknown as { jsim: unknown }).jsim = { engine, ops, view, showTab, showRight, history, aiTools, aiChat, loadText, fullText, import3d };

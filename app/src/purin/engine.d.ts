@@ -14,6 +14,7 @@ export interface View { eye: V3; dir: V3; fov?: number; ta?: number; near?: numb
 export interface Body { e: Thing; lo: V3; hi: V3 }
 export class Renderer {
 	constructor(canvas: HTMLCanvasElement, opt?: { shadow?: number });
+	readonly gl: WebGL2RenderingContext;
 	scale: number;
 	draw(list: DrawItem[], view: View, set: { sky?: string; range?: number; fog?: number }, opt?: { grid?: boolean; focus?: V3 | null }): void;
 	free(keep: Set<unknown>): void;
