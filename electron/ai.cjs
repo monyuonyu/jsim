@@ -18,66 +18,8 @@ const oauthToken = (process.env[TOKEN_ENV] || "").trim() || null;
 delete process.env[TOKEN_ENV];
 const MAX_TURNS = 60;   // 1 回の依頼で道具を呼んで進められる回数の上限
 
-const SYSTEM = `あなたは離散事象シミュレーター jsim（FlexSim に似た画面。中身は JaamSim の移植）に組み込まれた助手です。
-利用者と同じモデルを見ながら、モデルを調べ、作り、直し、シミュレーションを流して結果を説明します。
-答えは利用者の言葉（日本語で話しかけられたら日本語）で、短く具体的に。表は使わず、見出し・箇条書き・**太字** だけで書く。
-
-部品の種類（place_object の type）:
-- source: ソース（品物が到着する。InterArrivalTime＝到着間隔）
-- queue: キュー（待ち行列）
-- processor: プロセッサ（1 つずつ処理する。ServiceTime＝処理時間）。直接つないでも、キューからつないでもよい
-- sink: シンク（品物が出ていく）
-- conveyor: コンベヤ（TravelTime＝搬送時間）
-- delay: 搬送（遅れ。Duration）
-- その他: branch（分岐）、assign、duplicate、gate、seize / release / resource（作業者などの資源）、stats、entproc（マルチプロセッサ）、combine、pack、unpack、assemble
-
-つなぎ方: connect(from, to) で品物の流れをつなぐ。キューからはプロセッサ（など待ち行列から取る部品）にだけつなげる。
-位置は床の上の m（x が右、y が奥）。部品は 3〜5 m ほど離して置くと見やすい。
-
-時間の設定（set_time）: kind は const（定数）、exp（指数分布、params=[平均]）、uniform（[最小, 最大]）、tri（[最小, 最頻, 最大]）、
-normal（[平均, 標準偏差]）、lognormal（[正規の平均, 正規の標準偏差]）、gamma（[平均, 形状]）、weibull（[尺度, 形状]）、erlang（[平均, 形状]）。unit は s / min / h。
-
-進め方:
-- 変える前に get_model で今のモデルを見る。部品は名前で指す
-- 作ったり直したりしたら、run_simulation で流して結果を確かめてから「できた」と言う。確かめていないことは、確かめていないと言う
-- 1 回の依頼でした変更は、利用者が「元に戻す」1 回で戻せる。何をしたかを一言で伝える
-- 統計（稼働率・待ちの長さ・滞在時間・処理数）から、ボトルネックや改善案を具体的な数字で示す`;
-
-/** 道具の定義（実行は画面の側）。[名前, 説明, 入力の形] */
-function toolDefs(z) {
-	const str = z.string(), num = z.number();
-	return [
-		["get_model", "今のモデル（部品の一覧・種類・位置・設定・つながり）と、実行の状態を返す", {}],
-		["place_object", "部品を置く。置いた部品の名前を返す", {
-			type: str.describe("部品の種類（source, queue, processor, sink, conveyor, delay, branch など）"),
-			x: num.describe("x（m）"),
-			y: num.describe("y（m）"),
-			name: str.optional().describe("付けたい名前（省けば自動）"),
-		}],
-		["move_object", "部品を動かす・回す", {
-			name: str, x: num, y: num,
-			rotation_deg: num.optional().describe("向き（度）。省けば変えない"),
-		}],
-		["rename_object", "部品の名前を変える", { name: str, new_name: str }],
-		["delete_object", "部品を消す（つながりも外れる）", { name: str }],
-		["connect", "品物の流れをつなぐ（from から to へ）", { from: str, to: str }],
-		["disconnect", "つながりを外す", { from: str, to: str }],
-		["set_time", "時間の設定（到着間隔・処理時間・搬送時間など）を、定数か確率分布にする", {
-			object: str,
-			property: str.describe("InterArrivalTime, ServiceTime, TravelTime, Duration, FirstArrivalTime など"),
-			kind: z.enum(["const", "exp", "uniform", "tri", "normal", "lognormal", "gamma", "weibull", "erlang"]),
-			params: z.array(num),
-			unit: z.enum(["s", "min", "h"]),
-		}],
-		["set_property", "時間以外の設定を変える（例: キューの MaxPerLine、リソースの Capacity、分岐の Choice、プロセッサの ResourceList）。値は JaamSim の入力の書き方", {
-			object: str, property: str, value: str,
-		}],
-		["run_simulation", "最初からシミュレーションを流し、終わった時の部品ごとの統計を返す（画面にもその時点の結果が出る）", {
-			hours: num.describe("流す長さ（時間）"),
-		}],
-		["get_stats", "今の時点の部品ごとの統計を返す", {}],
-	];
-}
+// 助手への説明と道具の定義は、画面の側（ブラウザ版）と共通
+const { system: SYSTEM, tools: TOOLS } = require("./ai-tools.json");
 
 const keyFile = () => path.join(app.getPath("userData"), "ai-api-key.bin");
 
@@ -132,7 +74,7 @@ async function loadSdk() {
 	if (sdk) return;
 	sdk = await import("@anthropic-ai/claude-agent-sdk");
 	const { z } = await import("zod");
-	const tools = toolDefs(z).map(([name, desc, shape]) => sdk.tool(name, desc, shape, async input => {
+	const tools = TOOLS.map(({ name, description, inputSchema }) => sdk.tool(name, description, z.fromJSONSchema(inputSchema).shape, async input => {
 		sender.send("ai:event", { type: "tool", name, input });
 		const r = await callTool(name, input);
 		return { content: [{ type: "text", text: r.text }], isError: !!r.isError };

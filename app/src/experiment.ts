@@ -10,7 +10,7 @@ import { runExperiment, type PoolRun } from "./exp-pool.ts";
 import { t } from "./i18n.ts";
 
 /** 変えられる設定（unit は値の後ろに付ける単位） */
-interface Param { label: string; ent: string; key: string; unit: string; now: string }
+interface Param { id: string; label: string; ent: string; key: string; unit: string; now: string }
 interface Column extends Metric { label: string; digits: number; percent?: boolean }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -63,12 +63,12 @@ export class Experiment {
 				const label = `${e.getName()}: ${t(p.label)}`;
 				if (p.kind === "time") {
 					const s = this.ops.getTime(e, p.key);
-					if (s.kind === "const") list.push({ label, ent: e.getName(), key: p.key, unit: s.unit, now: String(s.params[0]) });
+					if (s.kind === "const") list.push({ id: `${e.getName()}.${p.key}`, label, ent: e.getName(), key: p.key, unit: s.unit, now: String(s.params[0]) });
 					else DISTS[s.kind].params.forEach((q, i) => list.push({
-						label: `${label} (${t(q.label)})`, ent: this.ops.helperName(e, p.key), key: q.key, unit: q.time ? s.unit : "", now: String(s.params[i]) }));
+						id: `${e.getName()}.${p.key}.${q.key}`, label: `${label} (${t(q.label)})`, ent: this.ops.helperName(e, p.key), key: q.key, unit: q.time ? s.unit : "", now: String(s.params[i]) }));
 				}
 				else if (p.kind === "int" || p.kind === "number")
-					list.push({ label, ent: e.getName(), key: p.key, unit: "", now: this.ops.engine.getInputString(e, p.key) });
+					list.push({ id: `${e.getName()}.${p.key}`, label, ent: e.getName(), key: p.key, unit: "", now: this.ops.engine.getInputString(e, p.key) });
 			}
 		}
 		return list;
@@ -123,14 +123,37 @@ export class Experiment {
 		f.append(b);
 	}
 
-	private async start(list: Param[]): Promise<void> {
+	/** AI の道具から流す。結果は平均と信頼区間の表 */
+	async ask(q: Record<string, unknown>): Promise<unknown> {
+		if (this.pool !== null) throw new Error("ほかの実験を流している");
+		const hours = Number(q.hours), warmup = q.warmup_hours === undefined ? 1 : Number(q.warmup_hours), reps = q.replications === undefined ? 10 : Math.round(Number(q.replications));
+		if (!(hours > 0 && hours <= 10000 && warmup >= 0 && warmup <= 10000 && reps >= 2 && reps <= 100)) throw new Error("hours は 0 より大きく 10000 以下、warmup_hours は 0〜10000、replications は 2〜100");
+		const list = this.params();
+		let p: Param | undefined;
+		const vals = Array.isArray(q.values) ? q.values.map(Number) : [];
+		if (q.object !== undefined || q.property !== undefined) {
+			const id = `${String(q.object)}.${String(q.property)}`;
+			p = list.find(x => x.id === id);
+			if (p === undefined) throw new Error(`変えられる設定に ${id} は無い。この部品で変えられるのは ${list.filter(x => x.id.startsWith(String(q.object) + ".")).map(x => x.id.slice(String(q.object).length + 1)).join(", ") || "無し"}`);
+			if (vals.length === 0 || vals.length > 12 || vals.some(v => !Number.isFinite(v))) throw new Error("values に、比べる数を 1〜12 個渡す");
+		}
+		this.hours = hours; this.warmup = warmup; this.reps = reps;
+		this.param = p === undefined ? "" : p.ent + "|" + p.key;
+		this.values = vals.join(", ");
+		if (!(await this.start(list))) throw new Error("流せなかった");
+		const errors = [...new Set(this.results.filter(r => r.error !== null).map(r => `${this.names[r.scenario]}: ${r.error}`))];
+		return { finished_runs: this.results.length, ...(errors.length > 0 ? { errors } : {}), scenarios: this.names, unit_note: "mean ± 95% 信頼区間",
+			rows: this.columns.map((c, i) => ({ name: c.label, values: this.names.map((_n, s) => { const { mean, ci } = this.summary(this.valuesOf(s, i)); return `${mean.toFixed(c.digits + 1)} ± ${ci.toFixed(c.digits + 1)}`; }) })) };
+	}
+
+	private async start(list: Param[]): Promise<boolean> {
 		const columns = this.measured();
-		if (columns.length === 0) { this.msg(t("Add a sink, a queue or a processor to measure.")); return; }
+		if (columns.length === 0) { this.msg(t("Add a sink, a queue or a processor to measure.")); return false; }
 		let scenarios: Setting[][] = [[]], names = [t("Present model")];
 		const p = list.find(x => x.ent + "|" + x.key === this.param);
 		if (p !== undefined) {
 			const vals = this.values.split(/[,、，\s]+/).filter(s => s !== "");
-			if (vals.length === 0 || vals.some(v => !Number.isFinite(Number(v)))) { this.msg(t("Enter numbers separated by commas.")); return; }
+			if (vals.length === 0 || vals.some(v => !Number.isFinite(Number(v)))) { this.msg(t("Enter numbers separated by commas.")); return false; }
 			scenarios = vals.map(v => [{ ent: p.ent, key: p.key, value: `${Number(v)} ${p.unit}`.trim() }]);
 			names = vals.map(v => `${Number(v)}${p.unit ? " " + p.unit : ""}`);
 		}
@@ -150,11 +173,12 @@ export class Experiment {
 		this.drawForm();
 		this.drawResults();
 		await pool.done;
-		if (this.pool !== pool) return;
+		if (this.pool !== pool) return false;
 		this.pool = null;
 		const wall = (performance.now() - t0) / 1000, work = this.results.reduce((a, r) => a + r.ms, 0) / 1000;
 		this.note = t("{0} runs in {1} s on {2} threads (one at a time: about {3} s)", this.results.length, wall.toFixed(1), pool.workers, Math.max(work, wall).toFixed(1));
 		if (this.visible) { this.drawForm(); this.drawResults(); }
+		return true;
 	}
 
 	private timer = 0;

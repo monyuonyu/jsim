@@ -3,7 +3,9 @@ export type V3 = [number, number, number];
 export type Quat = [number, number, number, number];
 /** 部品 1 つ。k: 形、s: 大きさ、at: 位置、r: 向き（度）、c: 色、m: 材質、ns: 影を落とさない、pow: 光る強さ */
 export interface Part {
-	k: "box" | "ball" | "cyl" | "cone" | "capsule" | "vase" | "mug" | "pin" | "purin" | "custom";
+	k: "box" | "ball" | "cyl" | "cone" | "capsule" | "vase" | "mug" | "pin" | "purin" | "custom" | "mesh";
+	/** k が mesh の時の形 */
+	mesh?: { pos: Int16Array; norm: Int8Array; index: Uint32Array };
 	s: V3; c: string; m?: string; at?: V3; r?: V3; ro?: number; b?: number; pow?: number; ns?: boolean; thin?: number; prof?: [number, number][];
 }
 export interface Thing { id?: number; parts: Part[] }
@@ -14,6 +16,7 @@ export class Renderer {
 	constructor(canvas: HTMLCanvasElement, opt?: { shadow?: number });
 	scale: number;
 	draw(list: DrawItem[], view: View, set: { sky?: string; range?: number; fog?: number }, opt?: { grid?: boolean; focus?: V3 | null }): void;
+	free(keep: Set<unknown>): void;
 	ray(x: number, y: number): { o: V3; d: V3 };
 	project(p: V3): [number, number] | null;
 }

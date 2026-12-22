@@ -253,6 +253,12 @@ export const CATALOG: ObjDef[] = [
 		icon: svg(`<rect x="5" y="10" width="22" height="14" rx="2" fill="#dfe4e9" stroke="#6b737c"/><rect x="5" y="10" width="22" height="4" fill="#3b5bdb"/>`),
 	},
 	{
+		id: "shape", cls: "DisplayEntity", label: "3D shape", category: "fixed",
+		size: [1, 1, 1], direct: false, output: false, hidden: true,
+		props: [], stats: [],
+		icon: svg(`<path d="M16 4l11 6v12l-11 6-11-6V10z" fill="#dfe4e9" stroke="#6b737c"/><path d="M5 10l11 6 11-6M16 16v12" fill="none" stroke="#6b737c"/>`),
+	},
+	{
 		id: "signal", cls: "EntitySignal", label: "Signal", category: "logic",
 		size: [1.0, 1.0, 0.6], direct: true, output: true, hidden: true, color: 0xf59f00,
 		props: [],

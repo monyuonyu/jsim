@@ -9,7 +9,8 @@ import { Dashboard } from "./dashboard.ts";
 import { Experiment } from "./experiment.ts";
 import { History } from "./history.ts";
 import { AiTools } from "./ai-tools.ts";
-import { AiChat } from "./ai-chat.ts";
+import { ACCEPT, canImport, importDialog } from "./cad/import-ui.ts";
+import { AI_ICON, AiChat, type Suggest } from "./ai-chat.ts";
 import { CATALOG, categoryLabel, type Category } from "./catalog.ts";
 import { t, LANGS, getLang, setLang } from "./i18n.ts";
 
@@ -35,19 +36,44 @@ const experiment = new Experiment($("experiment"), ops, () => engine.saveText(),
 const history = new History(engine, () => { view.setSelection([]); view.rebuild(); });
 let clipboard: import("../../src/jaamsim/internal.ts").Entity[] = [];
 let pasteCount = 0;
-const aiChat = new AiChat($("ai"), new AiTools(ops), history, toast);
+const aiTools = new AiTools(ops, experiment);
+const aiChat = new AiChat($("ai"), $("aibar"), aiTools, history, toast);
 // 右の欄の切り替え（クイックプロパティ / AI チャット）
 $("rtab-props").textContent = t("Quick Properties");
-$("rtab-ai").textContent = t("AI Chat");
+$("rtab-ai").textContent = t("AI");
 function showRight(which: "props" | "ai"): void {
+	if (which === "props") $("app").classList.remove("ai-open");
 	$("rtab-props").classList.toggle("active", which === "props");
 	$("rtab-ai").classList.toggle("active", which === "ai");
 	($("props") as HTMLElement).hidden = which !== "props";
 	($("ai") as HTMLElement).hidden = which !== "ai";
 }
 $("rtab-props").onclick = () => showRight("props");
-$("rtab-ai").onclick = () => showRight("ai");
-void aiChat;
+$("rtab-ai").onclick = () => openAi();
+/** AI のやり取りの欄を開く（スマホでは、頼んだ時と AI ボタンを押した時だけ出る） */
+function openAi(on = true): void {
+	$("app").classList.toggle("ai-open", on);
+	if (on) showRight("ai");
+}
+$("right-close").setAttribute("aria-label", t("Close"));
+$("right-close").onclick = () => { openAi(false); view.setSelection([]); };
+aiChat.onAsk = () => openAi();
+let countBefore = 0;
+aiChat.onBusy = b => {
+	tb.ai?.classList.toggle("busy", b);
+	const n = ops.visibleObjects().length;
+	if (b) countBefore = n;
+	else if (n !== countBefore && !view.walking) view.fit();  // AI が部品を増やした・減らしたら、全体を見せる
+};
+aiChat.selected = () => [...view.selection].map(e => e.getName());
+/** 頼みごとの例。何も無い・部品を選んでいる・流した後、で変える */
+aiChat.suggest = (): Suggest[] => {
+	const s = (k: string, ...a: string[]) => ({ label: t(k, ...a), ask: t(k, ...a) });
+	const sel = [...view.selection], n = ops.visibleObjects().length;
+	if (n === 0) return [s("Build a line: receiving, inspection, packing, shipping"), s("Build a parcel sorting line with 3 exits"), s("What can you do?")];
+	if (sel.length === 1) return [s("What happens if {0} becomes 20% faster?", sel[0].getName()), s("Add one more {0} in parallel", sel[0].getName()), s("Explain what {0} does", sel[0].getName())];
+	return [s("Find the bottleneck"), s("Suggest an improvement and check it with an experiment"), s("Explain this model")];
+};
 
 function copySel(): void { clipboard = [...view.selection]; pasteCount = 0; }
 function paste(): void {
@@ -104,6 +130,8 @@ const ICONS = {
 	run: `<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#2f9e44"/></svg>`,
 	stop: `<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="#c92a2a"/></svg>`,
 	step: `<svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7z" fill="#2f9e44"/><rect x="16" y="5" width="3" height="14" fill="#2f9e44"/></svg>`,
+	cad: ic(`<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>`),
+	ai: AI_ICON,
 	walk: ic(`<circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l3-6-2-3 1-5 4 3 3 1M12 15l3 2 1 4M11 7l-4 3v3"/>`),
 	fit: ic(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`),
 };
@@ -117,6 +145,7 @@ function buildMenus(): void {
 			{ label: t("Open Model..."), key: "Ctrl+O", run: openModel },
 			{ label: t("Save"), key: "Ctrl+S", run: () => saveModel(false) },
 			{ label: t("Save As..."), run: () => saveModel(true) },
+			{ label: t("Import 3D Data (STEP etc.)..."), run: () => pick3d(null) },
 			"-",
 			{ label: t("Open Sample Model"), run: sampleModel },
 			{ label: t("Open Warehouse Sample"), run: warehouseSample },
@@ -186,14 +215,19 @@ function buildToolbar(): void {
 		b.className = "tb-btn";
 		b.innerHTML = ICONS[id] + `<span>${label}</span>`;
 		b.title = label;
+		b.id = "tb-" + id;
 		b.onclick = run;
 		tb[id] = b;
 		bar.append(b);
 	};
 	const sep = () => bar.append(Object.assign(document.createElement("div"), { className: "tb-sep" }));
+	btn("ai", t("AI"), () => { if ($("app").classList.contains("ai-open") && !($("ai") as HTMLElement).hidden) openAi(false); else { openAi(); aiChat.focus(); } });
+	tb.ai.title = t("Ask the AI") + " (Ctrl+K)";
+	sep();
 	btn("new", t("New"), newModel);
 	btn("open", t("Open"), openModel);
 	btn("save", t("Save"), () => saveModel(false));
+	btn("cad", t("3D Data"), () => pick3d(null));
 	sep();
 	btn("fit", t("Fit"), () => view.fit());
 	btn("walk", t("Walk"), () => walk());
@@ -321,7 +355,7 @@ let filePath: string | null = null;
 
 function loadText(text: string, name: string, path: string | null): boolean {
 	try {
-		engine.newModel(text, name);
+		engine.newModel(ops.assets.take(text), name);
 		modelReplaced(name, path);
 		return true;
 	}
@@ -350,12 +384,39 @@ async function openModel(): Promise<void> {
 	input.click();
 }
 
+/** 保存する中身。取り込んだ 3D の形も入れて、ファイル 1 つにする */
+function fullText(): string { return engine.saveText() + ops.assets.block(ops.usedShapes()); }
+
+// ---- 3D データの取り込み ----
+/** ファイルを選んでもらって取り込む。onto があれば、その部品の見た目にする */
+function pick3d(onto: import("../../src/jaamsim/internal.ts").Entity | null): void {
+	const input = $("file-3d") as HTMLInputElement;
+	// スマホは知らない拡張子を選べなくするので、しぼり込まない
+	input.accept = matchMedia("(pointer: coarse)").matches ? "" : ACCEPT;
+	input.value = "";
+	input.onchange = () => { const f = [...input.files ?? []]; if (f.length > 0) void import3d(f, view.center(), onto); };
+	input.click();
+}
+async function import3d(files: File[], at: [number, number], onto: import("../../src/jaamsim/internal.ts").Entity | null): Promise<void> {
+	const sel = onto ?? (view.selection.size === 1 ? [...view.selection][0] : null), target = sel !== null && !["conveyor", "delay"].includes(ops.defOf(sel)?.id ?? "conveyor") ? sel : null;
+	const r = await importDialog(files, target?.getName() ?? null, toast);
+	if (r === null) return;
+	showTab("model");
+	try {
+		const name = ops.assets.add(r.name, r.shape, r.text);
+		if (r.onto && target !== null) ops.setShape(target, name);
+		else view.setSelection([ops.placeShape(name, at[0], at[1])]);
+		view.fit();
+	}
+	catch (ex) { toast(ex instanceof Error ? ex.message : String(ex)); }
+}
+
 async function saveModel(as: boolean): Promise<boolean> {
 	// 書きかけの欄を確定してから保存する
 	(document.activeElement as HTMLElement | null)?.blur?.();
 	history.flush();
 	if (host) {
-		const r = await host.saveModel(filePath, engine.saveText(), as);
+		const r = await host.saveModel(filePath, fullText(), as);
 		if (r) { filePath = r.path; fileName = r.name; history.markSaved(); updateButtons(); }
 		return r !== null;
 	}
@@ -365,7 +426,7 @@ async function saveModel(as: boolean): Promise<boolean> {
 		if (!n) return false;
 		name = n.endsWith(".cfg") ? n : n + ".cfg";
 	}
-	const text = engine.saveText();
+	const text = fullText();
 	const a = document.createElement("a");
 	a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
 	a.download = name;
@@ -447,7 +508,9 @@ view.onWalk = on => {
 /** 表示の言語を変える（読み直すので、今のモデルを持ち越す） */
 function switchLang(code: string): void {
 	if (code === getLang()) return;
-	sessionStorage.setItem(CARRY, JSON.stringify({ text: engine.saveText(), name: engine.modelName, fileName, filePath, dirty: isDirty(true) }));
+	const carry = JSON.stringify({ text: fullText(), name: engine.modelName, fileName, filePath, dirty: isDirty(true) });
+	try { sessionStorage.setItem(CARRY, carry); }
+	catch { toast(t("The model is too large to carry over. Save it, change the language, and open it again.")); return; }
 	setLang(code);
 }
 const CARRY = "jsim-carry-model";
@@ -457,7 +520,7 @@ function restoreCarried(): boolean {
 	sessionStorage.removeItem(CARRY);
 	try {
 		const c = JSON.parse(raw) as { text: string; name: string; fileName: string | null; filePath: string | null; dirty: boolean };
-		engine.newModel(c.text, c.name);
+		engine.newModel(ops.assets.take(c.text), c.name);
 		modelReplaced(c.fileName, c.filePath);
 		if (c.dirty) history.markUnsaved();
 		return true;
@@ -466,7 +529,21 @@ function restoreCarried(): boolean {
 }
 
 // ---- つなぎ込み ----
-view.onSelect = sel => { props.show(sel); $("app").classList.toggle("has-selection", sel.length > 0); };
+view.onSelect = sel => {
+	props.show(sel);
+	$("app").classList.toggle("has-selection", sel.length > 0);
+	// 部品を選んだら設定、離したら AI。AI が動いている間は、やり取りを見せたままにする
+	if (!aiChat.busy) { if (sel.length > 0) showRight("props"); else if (!$("app").classList.contains("ai-open")) showRight("ai"); }
+	aiChat.refresh();
+};
+ops.assets.onReady = () => { view.rebuild(); view.fit(); };
+ops.assets.onError = toast;
+view.onDropFiles = (files, x, y) => {
+	const cfg = files.find(f => /\.cfg$/i.test(f.name));
+	if (cfg !== undefined) void confirmDiscard().then(async ok => { if (ok) loadText(await cfg.text(), cfg.name, null); });
+	else if (files.some(f => canImport(f.name))) void import3d(files, [Math.round(x * 4) / 4, Math.round(y * 4) / 4], null);
+	else toast(t("Choose a STEP, IGES, BREP, STL, OBJ or glTF file."));
+};
 
 // 右クリックのメニュー
 function contextMenu(items: [string, () => void][], x: number, y: number): void {
@@ -499,6 +576,8 @@ view.onContextMenu = (ent, x, y) => {
 	contextMenu([
 		[t("Properties..."), () => openProperties(ent)],
 		["-", () => {}],
+		[t("Ask the AI about this"), () => { openAi(); aiChat.focus(); }],
+		...(["conveyor", "delay"].includes(ops.defOf(ent)?.id ?? "") ? [] : [[t("Change the look with 3D data..."), () => pick3d(ent)] as [string, () => void]]),
 		[t("Rotate 90°"), () => { for (const e of view.selection) ops.rotate(e, ops.rotation(e) + 90); }],
 		[t("Disconnect All"), () => { for (const e of view.selection) ops.disconnectAll(e); }],
 		["-", () => {}],
@@ -570,6 +649,7 @@ engine.onChange(() => {
 	if (engine.warning) { toast(t("The model has input errors. Fix them before running.") + "\n" + engine.warning); engine.warning = null; }
 	if (engine.state !== lastState) { lastState = engine.state; props.updateStats(); }
 	updateButtons();
+	aiChat.refresh();
 });
 
 /** ツールバーの停止時間の欄を、今の値に合わせる（右の欄でも変えられるので） */
@@ -596,6 +676,7 @@ function updateButtons(): void {
 window.addEventListener("keydown", ev => {
 	if (ev.key === "Escape") $("menubar").querySelectorAll(".menu.open").forEach(x => x.classList.remove("open"));
 	// 保存・開く・新規は、入力欄の中でも効かせる（書きかけの値は確定してから）
+	if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); openAi(); aiChat.focus(); return; }
 	if (ev.ctrlKey && ev.key.toLowerCase() === "s") { ev.preventDefault(); void saveModel(false); return; }
 	if (ev.ctrlKey && ev.key.toLowerCase() === "o") { ev.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); void openModel(); return; }
 	if (ev.ctrlKey && ev.key.toLowerCase() === "n") { ev.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); void newModel(); return; }
@@ -647,6 +728,7 @@ buildToolbar();
 buildLibrary();
 props.show([]);
 updateButtons();
+aiChat.refresh();
 if (!restoreCarried()) {
 	const demo = new URLSearchParams(location.search).get("sample") ?? document.querySelector<HTMLMetaElement>("meta[name=jsim-demo]")?.content;
 	if (demo === "warehouse") void warehouseSample().then(() => { if (document.querySelector("meta[name=jsim-demo]")) engine.run(); });
@@ -673,4 +755,4 @@ function frame(now: number): void {
 	requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-(window as unknown as { jsim: unknown }).jsim = { engine, ops, view, showTab, showRight, history, aiTools: (aiChat as unknown as { tools: AiTools }).tools };
+(window as unknown as { jsim: unknown }).jsim = { engine, ops, view, showTab, showRight, history, aiTools, aiChat, loadText, fullText, import3d };

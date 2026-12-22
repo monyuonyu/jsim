@@ -7,7 +7,7 @@
  */
 import PE, { type Body, type DrawItem, type Part, type Quat, type Renderer, type Thing, type V3, type View } from "./purin/engine.js";
 import { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
-import { buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
+import { buildCad, buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
 import type { ModelOps } from "./model.ts";
 import { clsName } from "./model.ts";
 import { getOutputDef } from "../../src/jaamsim/input/OutputRegistry.ts";
@@ -52,6 +52,7 @@ export class ModelView {
 	private hall = buildHall(-12, -8, 12, 8);
 	private hallKey = "";
 	private world = new PE.Physics(0);
+	private walls = new PE.Physics(0);  // 歩く時にぶつかる物
 	private readonly owner = new Map<Body, Entity>();
 	selection = new Set<Entity>();
 	private keys = new Set<string>();
@@ -66,6 +67,7 @@ export class ModelView {
 
 	onSelect: (sel: Entity[]) => void = () => {};
 	onDrop: (defId: string, x: number, y: number) => void = () => {};
+	onDropFiles: (files: File[], x: number, y: number) => void = () => {};
 	onMessage: (msg: string) => void = () => {};
 	onContextMenu: (ent: Entity | null, x: number, y: number) => void = () => {};
 	onDoubleClick: (ent: Entity) => void = () => {};
@@ -101,6 +103,9 @@ export class ModelView {
 		return { eye, dir: [-d[0], -d[1], -d[2]], ta: Math.tan(FOV / 2), near: Math.max(0.1, this.radius * 0.02), far: this.radius * 6 + 300 };
 	}
 
+	/** 画面の真ん中の床の位置 */
+	center(): [number, number] { return [Math.round(this.target[0] * 4) / 4, Math.round(this.target[1] * 4) / 4]; }
+
 	/** 全体が見えるようにする */
 	fit(): void {
 		if (this.walker !== null) this.walk(false);
@@ -111,6 +116,7 @@ export class ModelView {
 		for (const e of objs) {
 			const p = e.getPosition();
 			add(p.x, p.y);
+			if (this.ops.defOf(e)?.id === "shape") { const z = e.getSize(), r = Math.hypot(z.x, z.y) / 2; add(p.x - r, p.y - r); add(p.x + r, p.y + r); }
 			if (this.isLine(e)) for (const q of this.ops.points(e)) add(q[0], q[1]);
 		}
 		this.target = [(x0 + x1) / 2, (y0 + y1) / 2, 0];
@@ -152,10 +158,11 @@ export class ModelView {
 			const pts = this.isLine(ent) ? this.ops.points(ent) : [];
 			const p0 = ent.getPosition();
 			const local = pts.map(p => [p[0] - p0.x, p[1] - p0.y] as [number, number]);
-			const key = `${def.id}|${size.x},${size.y},${size.z}|${JSON.stringify(local)}`;
+			const cad = pts.length < 2 ? this.ops.shapeOf(ent) : null;
+			const key = `${def.id}|${size.x},${size.y},${size.z}|${JSON.stringify(local)}|${cad === null ? "" : this.ops.shapeName(ent)}`;
 			let v = this.visuals.get(ent);
 			if (v === undefined || v.key !== key) {
-				const shape = pts.length < 2 ? buildShape(def.id, size.x, size.y, size.z, def.color)
+				const shape = cad !== null ? buildCad(cad, size.x, size.y, size.z, ["processor", "entproc", "combine", "pack", "unpack", "assemble"].includes(def.id)) : pts.length < 2 ? buildShape(def.id, size.x, size.y, size.z, def.color)
 					: def.id === "conveyor" ? buildConveyor(local, size.y, size.z) : buildPath(local);
 				const label = v?.label ?? document.createElement("div");
 				label.className = "obj-label";
@@ -174,8 +181,10 @@ export class ModelView {
 				this.selection.delete(ent);
 			}
 		}
+		this.renderer.free(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => p.mesh ?? []))));
 		// 指す・ぶつかる判定の世界と、建物の広さ
 		this.world = new PE.Physics(0);
+		this.walls = new PE.Physics(0);
 		this.owner.clear();
 		let x0 = -9, x1 = 9, y0 = -5, y1 = 5;
 		for (const [ent, v] of this.visuals) {
@@ -183,6 +192,11 @@ export class ModelView {
 			if (b === null) continue;
 			this.world.add(b);
 			this.owner.set(b, ent);
+			// 大きな CAD の形（建屋・ラインの全体など）は、箱でふさがずに中を歩けるようにする
+			if (this.ops.defOf(ent)?.id !== "shape" || Math.min(v.size[0], v.size[1]) < 3) {
+				const w = PE.makeBody({ p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
+				if (w !== null) this.walls.add(w);
+			}
 			x0 = Math.min(x0, b.lo[0]); x1 = Math.max(x1, b.hi[0]); y0 = Math.min(y0, b.lo[1]); y1 = Math.max(y1, b.hi[1]);
 		}
 		const g = (v: number, up: boolean) => (up ? Math.ceil(v / 2) : Math.floor(v / 2)) * 2 + (up ? 4 : -4);
@@ -360,7 +374,7 @@ export class ModelView {
 			if (d < 1e-6) break;
 			let hit: V3 | null = null;
 			for (const [ox, h] of [[0, 0.3], [0.22, 0.6], [-0.22, 0.6], [0, 1.1]]) {
-				const q = this.world.ray([w.x - dy / d * ox, w.y + dx / d * ox, h], [dx / d, dy / d, 0], 0.3 + d);
+				const q = this.walls.ray([w.x - dy / d * ox, w.y + dx / d * ox, h], [dx / d, dy / d, 0], 0.3 + d);
 				if (q !== null) { hit = q.n; break; }
 			}
 			if (hit === null) break;
@@ -581,7 +595,8 @@ export class ModelView {
 		this.host.addEventListener("drop", ev => {
 			ev.preventDefault();
 			const id = ev.dataTransfer!.getData("text/x-jsim-object");
-			const f = this.floorAt(ev);
+			const f = this.floorAt(ev), files = [...ev.dataTransfer!.files];
+			if (files.length > 0) { this.onDropFiles(files, f?.[0] ?? this.target[0], f?.[1] ?? this.target[1]); return; }
 			if (id && f !== null) this.onDrop(id, Math.round(f[0] * 4) / 4, Math.round(f[1] * 4) / 4);
 		});
 	}

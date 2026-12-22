@@ -10,6 +10,8 @@ import { Entity, DisplayEntity, Vec3d, InputAgent, ClassRegistry } from "../../s
 import type { Engine } from "./engine.ts";
 import { CATALOG, defByClass, defById, type ObjDef } from "./catalog.ts";
 import { t } from "./i18n.ts";
+import { Assets } from "./cad/assets.ts";
+import type { Shape3D } from "./cad/mesh.ts";
 
 export const INNER = "_in";
 const ITEM_NAME = "Box";
@@ -39,6 +41,52 @@ export const DISTS: Record<DistKind, { cls: string | null; label: string; params
 export class ModelOps {
 	constructor(readonly engine: Engine) {}
 
+	/** 取り込んだ 3D の形 */
+	readonly assets = new Assets();
+
+	/** 部品の見た目になっている、取り込んだ形の名前（無ければ null） */
+	shapeName(ent: Entity): string | null {
+		const m = this.find(this.engine.getInputString(ent, "DisplayModel").replace(/[{}'\s]/g, ""));
+		if (m === null || clsName(m) !== "ColladaModel") return null;
+		const f = this.engine.getInputString(m, "ColladaFile").replace(/^[\s{']+|[\s}']+$/g, "");
+		return f === "" ? null : f.slice(f.lastIndexOf("/") + 1);
+	}
+	shapeOf(ent: Entity): Shape3D | null {
+		const n = this.shapeName(ent);
+		return n === null ? null : this.assets.get(n);
+	}
+	usedShapes(): string[] {
+		return this.visibleObjects().map(e => this.shapeName(e)).filter((n): n is string => n !== null);
+	}
+
+	/** 部品の見た目を、取り込んだ形にする。大きさも実寸に合わせる */
+	setShape(ent: Entity, asset: string): void {
+		const s = this.assets.get(asset)!, base = asset.replace(/\.obj$/, "") + "_model";
+		let name = base, m = this.find(name);
+		for (let i = 2; m !== null && !(clsName(m) === "ColladaModel" && this.engine.getInputString(m, "ColladaFile").includes(asset)); i++) m = this.find(name = `${base}${i}`);
+		if (m === null) {
+			m = this.engine.define("ColladaModel", name);
+			this.engine.setInput(m, "ColladaFile", `'/model/${asset}'`);
+		}
+		this.engine.setInput(ent, "DisplayModel", m.getName());
+		this.engine.setInput(ent, "Size", `${s.size.map(fmt).join(" ")} m`);
+		if (this.defOf(ent)?.id === "processor") this.engine.setInput(ent, "ProcessPosition", `0 0 ${fmt(s.size[2])} m`);
+		const [x, y] = this.position(ent);
+		this.move(ent, x, y);
+	}
+
+	/** 取り込んだ形を、設備として置く */
+	placeShape(asset: string, x: number, y: number): Entity {
+		const base = asset.replace(/\.obj$/, "");
+		let name = base;
+		for (let i = 2; this.find(name) !== null; i++) name = `${base}-${i}`;
+		const ent = this.engine.define("DisplayEntity", name);
+		this.engine.setInput(ent, "Alignment", "0 0 -0.5");
+		this.setShape(ent, asset);
+		this.move(ent, x, y);
+		return ent;
+	}
+
 	get sm() { return this.engine.sm; }
 
 	find(name: string): Entity | null {
@@ -52,7 +100,9 @@ export class ModelOps {
 	/** 画面に部品として出すもの（一覧にあるクラスで、作業台の内側の待ち行列でないもの） */
 	visibleObjects(): DisplayEntity[] {
 		return this.engine.displayEntities().filter(e =>
-			!e.isGenerated() && this.defOf(e) !== undefined && !this.isInner(e));
+			!e.isGenerated() && this.defOf(e) !== undefined && !this.isInner(e)
+			// ただの DisplayEntity（JaamSim のモデルの床の絵など）は、取り込んだ形を持つ物だけ出す
+			&& (clsName(e) !== "DisplayEntity" || this.shapeName(e) !== null));
 	}
 
 	isInner(e: Entity): boolean {
@@ -289,7 +339,15 @@ export class ModelOps {
 	duplicate(ent: Entity, dx = 1.5, dy = -1.5): Entity {
 		const def = this.defOf(ent)!;
 		const [x, y] = this.position(ent);
+		const shape = this.shapeName(ent);
+		if (def.id === "shape") {
+			const c = this.placeShape(shape!, x + dx, y + dy);
+			this.engine.setInput(c, "Size", this.engine.getInputString(ent, "Size"));
+			this.rotate(c, this.rotation(ent));
+			return c;
+		}
 		const copy = this.place(def.id, x + dx, y + dy);
+		if (shape !== null && this.assets.get(shape) !== null) this.setShape(copy, shape);
 		for (const p of def.props) {
 			if (p.kind === "time") this.setTime(copy, p.key, this.getTime(ent, p.key));
 			else {
@@ -318,8 +376,10 @@ export class ModelOps {
 		const extra: Entity[] = [];
 		const q = this.innerQueue(ent);
 		if (q !== null) extra.push(q);
+		// 「名前_」で始まっていても、利用者が置いた別の部品は消さない
+		const placed = new Set<Entity>(this.visibleObjects());
 		for (const e of this.engine.displayEntities())
-			if (e.getName().startsWith(name + "_") && !e.isGenerated()) extra.push(e);
+			if (e.getName().startsWith(name + "_") && !e.isGenerated() && !placed.has(e)) extra.push(e);
 		for (const e of new Set(extra)) this.engine.remove(e);
 		this.engine.remove(ent);
 	}
@@ -330,8 +390,9 @@ export class ModelOps {
 		if (!/^[^\s{}"'#.]+$/.test(name)) return t("The name cannot contain spaces or the characters {0}.", "{ } \" ' # .");
 		if (this.find(name) !== null) return t("The name is already used.");
 		// 付き物（内側の待ち行列・分布）も、新しい名前に合わせる。名前は先に全部決めてから変える
+		const placed = new Set<Entity>(this.visibleObjects());
 		const helpers = this.engine.displayEntities()
-			.filter(e => e !== ent && e.getName().startsWith(old + "_") && !e.isGenerated())
+			.filter(e => !placed.has(e) && e.getName().startsWith(old + "_") && !e.isGenerated())
 			.map(e => [e, name + e.getName().substring(old.length)] as const);
 		InputAgent.applyArgs(ent, "Name", name);
 		for (const [h, newName] of helpers) InputAgent.applyArgs(h, "Name", newName);

@@ -230,6 +230,7 @@ export class Engine {
 		finally {
 			m.configFile = cfg;
 		}
-		return FileSystem.backend.readText(path) ?? "";
+		// 3D の形のファイルは、.cfg の隣にある形（名前だけ）で書く。この画面の中での置き場所（/model/）は外に出さない
+		return (FileSystem.backend.readText(path) ?? "").replace(/(ColladaFile \{\s*'?)\/model\//g, "$1");
 	}
 }

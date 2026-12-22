@@ -4,6 +4,7 @@
  */
 import type { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
 import { getOutputDef } from "../../src/jaamsim/input/OutputRegistry.ts";
+import type { Experiment } from "./experiment.ts";
 import { CATALOG } from "./catalog.ts";
 import { DISTS, type DistKind, type ModelOps, type TimeUnitName } from "./model.ts";
 
@@ -23,7 +24,7 @@ function round(v: number): number {
 }
 
 export class AiTools {
-	constructor(readonly ops: ModelOps) {}
+	constructor(readonly ops: ModelOps, readonly experiment: Experiment) {}
 
 	private get engine() { return this.ops.engine; }
 
@@ -46,7 +47,27 @@ export class AiTools {
 		if (this.engine.state !== "idle") this.engine.reset();
 	}
 
-	run(name: string, input: Input): ToolResult {
+	/** まとめて実行できる、モデルを変える道具 */
+	private static readonly EDITS = ["place_object", "move_object", "rename_object", "delete_object", "connect", "disconnect", "set_time", "set_property"];
+
+	async run(name: string, input: Input): Promise<ToolResult> {
+		if (name === "run_experiment") {
+			try { return { text: JSON.stringify(await this.experiment.ask(input)) }; }
+			catch (ex) { return { text: ex instanceof Error ? ex.message : String(ex), isError: true }; }
+		}
+		if (name === "edit_model") {
+			const steps = Array.isArray(input.steps) ? input.steps as { tool?: unknown; input?: unknown }[] : [];
+			if (steps.length === 0) return { text: "steps が空", isError: true };
+			const res = steps.map((s, i) => {
+				const r = AiTools.EDITS.includes(String(s.tool)) ? this.one(String(s.tool), (s.input ?? {}) as Input) : { text: `edit_model では使えない道具: ${String(s.tool)}`, isError: true };
+				return { ok: r.isError !== true, line: `${i + 1}. ${r.isError ? "誤り: " : ""}${r.text}` };
+			});
+			return { text: res.map(r => r.line).join("\n"), isError: res.every(r => !r.ok) };
+		}
+		return this.one(name, input);
+	}
+
+	private one(name: string, input: Input): ToolResult {
 		try {
 			switch (name) {
 				case "get_model": return { text: JSON.stringify(this.describe()) };

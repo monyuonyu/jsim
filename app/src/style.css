@@ -6,6 +6,7 @@
 	font-size: 13px; color: var(--text);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 #app { display: flex; flex-direction: column; height: 100%; }
 
@@ -53,14 +54,33 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 .ai-note { color: var(--muted); margin: 4px 0; }
 .ai-tool { color: #6b737c; font-size: 11.5px; margin: 2px 0; }
 .ai-error { color: #c03030; margin: 4px 0; }
-.ai-input { width: 100%; height: 72px; resize: vertical; font: inherit; padding: 5px; border: 1px solid var(--border); border-radius: 3px; }
+#aibar { position: relative; background: #fff; border-top: 1px solid var(--border); padding: 7px 10px 9px; }
+.ai-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 7px; scrollbar-width: none; }
+.ai-chips:empty { display: none; }
+.ai-chip { flex: none; font: inherit; font-size: 12px; padding: 4px 11px; border: 1px solid #c9c2ee; border-radius: 14px; background: #f7f5ff; color: #4a3aa8; cursor: pointer; }
+.ai-chip:hover { background: #ebe7ff; }
+.ai-row { display: flex; align-items: flex-end; gap: 6px; border: 1.5px solid #8e7ee0; border-radius: 12px; padding: 4px 5px 4px 9px; background: #fff; }
+.ai-row:focus-within { box-shadow: 0 0 0 3px rgba(108,92,231,.18); }
+.ai-mark { color: #6c5ce7; display: flex; padding: 5px 0; } .ai-mark svg { width: 20px; height: 20px; }
+.busy .ai-mark { animation: ai-pulse 1.2s ease-in-out infinite; }
+@keyframes ai-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .busy .ai-mark { animation: none; } }
+.ai-input { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 14px; line-height: 1.45; padding: 5px 2px; border: 0; outline: 0; background: none; color: var(--text); }
+.ai-send { flex: none; width: 32px; height: 32px; border: 0; border-radius: 9px; background: #6c5ce7; color: #fff; cursor: pointer; padding: 5px; }
+.ai-send svg { width: 100%; height: 100%; display: block; }
+#tb-ai { color: #fff; background: #6c5ce7; border-color: #6c5ce7; border-radius: 7px; font-weight: 700; }
+#tb-ai:hover { background: #5a4bd0; }
+#right-close { display: none; margin-left: auto; border: 0; background: none; font-size: 20px; line-height: 1; width: 44px; cursor: pointer; color: var(--muted); }
+.ai-log .ai-reply { font-size: 13px; }
+#ai.busy .ai-log::after { content: "…"; color: #6c5ce7; font-weight: 700; }
+.imp-info { font-size: 13px; line-height: 1.6; } .imp-opts { display: flex; gap: 14px; margin-bottom: 12px; }
 .ai-buttons { display: flex; gap: 6px; align-items: center; }
 .ai-buttons button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 3px; background: #fff; cursor: pointer; }
 .ai-buttons button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .ai-buttons button:disabled { opacity: .45; cursor: default; }
 .ai-spacer { flex: 1; }
 .ai-modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.3); display: flex; align-items: center; justify-content: center; z-index: 120; }
-.ai-modal { background: #fff; border-radius: 4px; padding: 16px; width: 460px; box-shadow: 0 8px 28px rgba(0,0,0,.3); }
+.ai-modal { max-width: calc(100vw - 24px); background: #fff; border-radius: 4px; padding: 16px; width: 460px; box-shadow: 0 8px 28px rgba(0,0,0,.3); }
 .ai-modal-title { font-weight: 600; margin-bottom: 8px; }
 .ai-modal p { font-size: 12.5px; color: #333; line-height: 1.6; }
 .ai-modal input { width: 100%; font: inherit; padding: 5px; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 3px; }
@@ -163,8 +183,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 @media (max-width: 760px) {
 	#library { display: none; }
 	#main { flex-direction: column; }
+	#center { min-height: 0; }
 	#right { width: 100%; height: 34%; border-left: none; border-top: 1px solid var(--border); }
-	#app:not(.has-selection) #right { display: none; }
+	#app:not(.has-selection):not(.ai-open) #right { display: none; }
+	#app.ai-open #right { height: 46%; order: -1; border-top: 0; border-bottom: 1px solid var(--border); }
+	#right-close { display: block; }
+	.ai-chip { padding: 8px 13px; font-size: 13px; }
+	.ai-send { width: 40px; height: 40px; } .ai-input { font-size: 16px; padding: 8px 2px; } .ai-mark { padding: 9px 0; }
 	#menubar { overflow: visible; }
 	.menu { padding: 9px 8px; }
 	#toolbar { flex-wrap: nowrap; overflow-x: auto; }

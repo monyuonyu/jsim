@@ -25,13 +25,14 @@ export function resourceUrl(resPath: string): string | undefined {
 export function installVfs(): void {
 	InputAgent.setResRoot(new URI("file", RES, null));
 	InputAgent.setFileReader((uri: URI) => {
-		const path = uri.getPath() as string;
+		const path = (uri.getPath() as string | null) ?? decodeURIComponent(String(uri).replace(/^file:/, ""));
 		if (path.startsWith(RES)) {
 			const key = PREFIX + path.substring(RES.length);
 			if (key in texts) return texts[key];
 			if (key in urls) return "";  // 画像などは、あるかどうかだけを見る
 		}
-		const u = userFiles.get(path);
+		// まだファイルになっていない新しいモデルでは、道が付かない（名前だけになる）
+		const u = userFiles.get(path) ?? userFiles.get("/model/" + path.substring(path.lastIndexOf("/") + 1));
 		if (u !== undefined) return u;
 		throw new Error(`${path} (No such file or directory)`);
 	});

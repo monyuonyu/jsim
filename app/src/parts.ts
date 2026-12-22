@@ -2,6 +2,7 @@
  * 部品の 3D の形。プリンエンジンの Part（形・大きさ・位置・色・材質）の並びで作る。
  * 座標は JaamSim と同じ: x 右、y 奥、z 上。原点は床の中心。sx: 長さ、sy: 奥行き、sz: 高さ（m）
  */
+import type { Shape3D } from "./cad/mesh.ts";
 import type { Part, V3 } from "./purin/engine.js";
 
 const FRAME = "#2f5f9a", STEEL = "#aeb4ba", DARK = "#33383e", WHITE = "#e9ebec", YELLOW = "#f0be1e";
@@ -28,6 +29,14 @@ function rollers(parts: Part[], x0: number, x1: number, w: number, z: number, y 
 	const len = x1 - x0, n = Math.max(1, Math.min(160, Math.round(len / 0.13)));
 	for (let i = 0; i < n; i++)
 		parts.push(rod(0.07, w, [x0 + (i + 0.5) * len / n, y, z], "y", "#c3c8cc", "metal", { ro: 0.3 }));
+}
+
+/** 取り込んだ 3D の形。色ごとに 1 つの部品 */
+export function buildCad(s: Shape3D, sx: number, sy: number, sz: number, lampOf: boolean): Shape {
+	const parts: Part[] = s.groups.map(g => ({ k: "mesh", s: [sx, sy, sz], at: [0, 0, sz / 2], c: g.color, m: "plain", ro: 0.45, mesh: g }));
+	// 状態のランプは、作業台などだけ（形の上に出す）
+	const lamp = lampOf ? lampPole(parts, sx * 0.42, sy * 0.4, sz) : undefined;
+	return { parts, lamp, pick: [box([sx, sy, sz], [0, 0, sz / 2], "#ffffff")], top: sz };
 }
 
 export function buildShape(id: string, sx: number, sy: number, sz: number, color = 0x868e96): Shape {

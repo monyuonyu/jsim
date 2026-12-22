@@ -10,6 +10,9 @@
 - **本家との答え合わせ**: JaamSim の例題 91 個を、最後の出力だけでなく、途中の事象の順番まで 1 件ずつ突き合わせている（`docs/VERIFY.md`）。
 - **画面**: 自作の描画エンジン（`app/src/purin`。WebGL2、外部のライブラリなし）で 3D 表示する。モデルの中を歩くこともできる。
 - **本家と違う作りにした所**: 事象の待ち行列（途中の取り消しも O(log n)）、ベータ分布の乱数（計算の無駄を省いた）。どちらも結果は本家と同じ。
+- **AI に頼む**: 画面の下の欄か「AI」ボタン（Ctrl+K）で、モデルを作る・直す・流して説明するを頼める。1 回の依頼は「元に戻す」1 回で戻る。アプリ版は自分の API キー、claude.ai のアーティファクトでは見ている人の Claude を使う。
+- **実験**: 乱数を変えて何回も流し、平均と 95% 信頼区間を出す。設定を変えた案も比べられる。Web Worker で CPU のコアに分けて流す（結果は、何並列でも 1 ビットも変わらない）。
+- **3D データの取り込み**: STEP・IGES・BREP・STL・OBJ・glTF を、設備として置くか、部品の見た目にする。形は .cfg の中に入るので、ファイル 1 つで渡せる。
 - 画面の言葉は最初から日本語（多言語にできる。`src/jaamsim/i18n`）。用語は `docs/glossary-ja.md`（案）。
 
 ## ダウンロード
@@ -47,3 +50,7 @@ This program will not transfer any information to other networked systems unless
 - AI チャットは、同梱の Claude Agent SDK（claude）で動く。利用者が自分の Anthropic の API キーを入れて依頼を送った時だけ、依頼の文と、AI が道具で読んだモデルの内容を Anthropic の API（api.anthropic.com）に送る。扱いは [Anthropic のプライバシーポリシー](https://www.anthropic.com/legal/privacy)による
 - AI チャットを使わなければ、何も送らない。更新の確認などの通信もしない
 - API キーは、この PC の利用者のデータの場所に、OS の鍵の仕組みで暗号にして置く（「API キー…」から消せる）
+
+## 使っている部品のライセンス
+
+- STEP・IGES・BREP の読み込み: [occt-import-js](https://github.com/kovacsv/occt-import-js)（LGPL-2.1。中身の Open CASCADE Technology は LGPL-2.1 と例外条項）。変えずに、別の WebAssembly のファイルとして読み込んでいる。ライセンスの文は `app/public/licenses/` に入れてあり、アプリにも同梱される。

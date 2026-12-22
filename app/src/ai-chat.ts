@@ -1,19 +1,26 @@
 /*
- * AI チャットの枠（右の「AI」の欄）。AI とのやり取りは Electron の本体の側（electron/ai.cjs）がする。
- * ブラウザで開いた時は使えない（API キーを画面の側に置かないため）。
+ * AI チャット。頼む欄（下の帯）はどのタブからでも使え、やり取りは右の「AI」の欄に出る。
+ * AI とのやり取りをする窓口は 2 つある:
+ * - アプリ版: Electron の本体の側（electron/ai.cjs）。API キーは本体の側だけが持つ
+ * - claude.ai のアーティファクト: 見ている人の Claude（ai-web.ts）
+ * ふつうのブラウザで開いた時は使えない（API キーを画面の側に置かないため）。
  */
 import { t } from "./i18n.ts";
+import { webAi } from "./ai-web.ts";
 import type { AiTools, ToolResult } from "./ai-tools.ts";
 import type { History } from "./history.ts";
 
-interface AiHost {
+export interface AiEvent { type: string; delta?: string; text?: string; name?: string; input?: unknown }
+export interface AiHost {
+	/** API キーを入れてもらう窓口か（省けば要る） */
+	needsKey?: boolean;
 	status(): Promise<{ hasKey: boolean; encrypted: boolean }>;
 	setKey(key: string): Promise<boolean>;
 	deleteKey(): Promise<boolean>;
 	send(text: string): Promise<boolean>;
 	stop(): Promise<boolean>;
 	reset(): Promise<boolean>;
-	onEvent(fn: (ev: { type: string; delta?: string; text?: string; name?: string; input?: unknown }) => void): void;
+	onEvent(fn: (ev: AiEvent) => void): void;
 	onToolCall(fn: (name: string, input: Record<string, unknown>) => Promise<ToolResult> | ToolResult): void;
 }
 
@@ -23,6 +30,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
 	if (text) e.textContent = text;
 	return e;
 };
+
+/** AI の印（きらっと光る星） */
+export const AI_ICON = `<svg viewBox="0 0 24 24"><path d="M10 3l1.9 5.6L17.5 10.5l-5.6 1.9L10 18l-1.9-5.6L2.5 10.5l5.6-1.9z" fill="currentColor"/><path d="M18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor"/></svg>`;
 
 /** AI の返事の簡単な書式（**太字**・箇条書き・見出し）。HTML は使わせない */
 function renderMarkdown(text: string): HTMLElement {
@@ -43,50 +53,98 @@ function renderMarkdown(text: string): HTMLElement {
 	return box;
 }
 
-export class AiChat {
-	private host: AiHost | undefined;
-	private log!: HTMLElement;
-	private input!: HTMLTextAreaElement;
-	private sendBtn!: HTMLButtonElement;
-	private stopBtn!: HTMLButtonElement;
-	private current: { box: HTMLElement; text: string } | null = null;
-	private busy = false;
+/** 頼む欄に出す、頼みごとの例 */
+export interface Suggest { label: string; ask: string }
 
-	constructor(readonly root: HTMLElement, readonly tools: AiTools, readonly history: History, readonly toast: (s: string) => void) {
-		this.host = (window as unknown as { jsimHost?: { ai?: AiHost } }).jsimHost?.ai;
-		this.build();
-		if (!this.host) return;
-		this.host.onEvent(ev => this.onEvent(ev));
-		this.host.onToolCall((name, input) => this.tools.run(name, input));
+export class AiChat {
+	private host: AiHost | null = null;
+	private ready: Promise<void>;
+	private readonly log = el("div", "ai-log");
+	private readonly head = el("div", "ai-buttons");
+	private readonly input = el("textarea", "ai-input");
+	private readonly sendBtn = el("button", "ai-send");
+	private readonly chips = el("div", "ai-chips");
+	private current: { box: HTMLElement; text: string } | null = null;
+	busy = false;
+
+	/** 頼んだ時（やり取りの欄を見せる） */
+	onAsk: () => void = () => {};
+	onBusy: (b: boolean) => void = () => {};
+	/** 選んでいる部品の名前 */
+	selected: () => string[] = () => [];
+	suggest: () => Suggest[] = () => [];
+
+	constructor(readonly root: HTMLElement, readonly bar: HTMLElement, readonly tools: AiTools, readonly history: History, readonly toast: (s: string) => void) {
+		const app = (window as unknown as { jsimHost?: { ai?: AiHost } }).jsimHost?.ai;
+		this.root.append(this.head, this.log);
+		this.buildBar();
+		this.note(t("Ask the AI to look at, build or change the model, or to run it and explain the results. Each request can be undone in one step."));
+		this.ready = (app !== undefined ? Promise.resolve(app) : webAi().catch(() => null)).then(h => {
+			this.host = h;
+			if (h === null) { this.note(t("The AI cannot be used when jsim is opened as an ordinary web page. Use the app version (Windows / Linux), or open it in Claude.")); return; }
+			h.onEvent(ev => this.onEvent(ev));
+			h.onToolCall((name, input) => this.tools.run(name, input));
+			const reset = el("button", "", t("New conversation"));
+			reset.onclick = () => { void h.reset(); this.log.innerHTML = ""; this.current = null; this.note(t("Started a new conversation.")); };
+			this.head.append(reset);
+			if (h.needsKey !== false) {
+				const key = el("button", "", t("API key…"));
+				key.onclick = () => void this.askKey();
+				this.head.append(key);
+			}
+		});
 	}
 
-	private build(): void {
-		this.root.innerHTML = "";
-		this.log = el("div", "ai-log");
-		this.root.append(this.log);
-		if (!this.host) {
-			this.note(t("The AI chat works in the app version (Windows / Linux), not in the browser."));
-			return;
-		}
-		this.note(t("Ask the AI to look at, build or change the model, or to run it and explain the results. Each request can be undone in one step."));
-		this.input = el("textarea", "ai-input");
-		this.input.placeholder = t("Ask the AI (Enter to send, Shift+Enter for a new line)");
+	private buildBar(): void {
+		const row = el("div", "ai-row"), mark = el("span", "ai-mark");
+		mark.innerHTML = AI_ICON;
+		this.input.rows = 1;
+		this.input.placeholder = t("Ask the AI to build, change or improve the model");
+		this.input.setAttribute("aria-label", t("Ask the AI"));
+		this.input.oninput = () => this.grow();
 		this.input.onkeydown = ev => {
-			if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void this.send(); }
+			if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void this.ask(this.input.value); }
+			if (ev.key === "Escape") this.input.blur();
 			ev.stopPropagation();
 		};
-		const row = el("div", "ai-buttons");
-		const reset = el("button", "", t("New conversation"));
-		reset.onclick = () => { void this.host!.reset(); this.log.innerHTML = ""; this.note(t("Started a new conversation.")); };
-		const key = el("button", "", t("API key…"));
-		key.onclick = () => void this.askKey();
-		this.stopBtn = el("button", "", t("Stop"));
-		this.stopBtn.onclick = () => void this.host!.stop();
-		this.sendBtn = el("button", "primary", t("Send"));
-		this.sendBtn.onclick = () => void this.send();
-		row.append(reset, key, el("span", "ai-spacer"), this.stopBtn, this.sendBtn);
-		this.root.append(this.input, row);
+		this.sendBtn.onclick = () => { if (this.busy) void this.host?.stop(); else void this.ask(this.input.value); };
+		row.append(mark, this.input, this.sendBtn);
+		this.bar.append(this.chips, row);
 		this.setBusy(false);
+	}
+	private grow(): void {
+		this.input.style.height = "auto";
+		this.input.style.height = `${Math.min(this.input.scrollHeight + 2, 140)}px`;
+	}
+
+	focus(): void { this.input.focus(); }
+
+	private chipKey = "";
+	/** 頼みごとの例を、今の状態に合わせて出し直す */
+	refresh(): void {
+		const list = this.busy ? [] : this.suggest(), key = JSON.stringify(list);
+		if (key === this.chipKey) return;
+		this.chipKey = key;
+		this.chips.replaceChildren(...list.map(s => {
+			const b = el("button", "ai-chip", s.label);
+			b.onclick = () => void this.ask(s.ask);
+			return b;
+		}));
+	}
+
+	async ask(text: string): Promise<void> {
+		text = text.trim();
+		if (!text || this.busy) return;
+		this.onAsk();
+		await this.ready;
+		if (this.host === null) { this.toast(t("The AI cannot be used here. See the AI panel.")); return; }
+		if (this.host.needsKey !== false && !(await this.host.status()).hasKey && !(await this.askKey())) return;
+		if (this.input.value.trim() === text) { this.input.value = ""; this.grow(); }
+		this.log.append(el("div", "ai-user", text));
+		this.log.scrollTop = this.log.scrollHeight;
+		this.setBusy(true);
+		const sel = this.selected();
+		await this.host.send((sel.length > 0 ? `[選んでいる部品: ${sel.slice(0, 30).join(", ")}]\n` : "") + text);
 	}
 
 	private note(text: string, cls = "ai-note"): void {
@@ -96,23 +154,16 @@ export class AiChat {
 
 	private setBusy(b: boolean): void {
 		this.busy = b;
-		if (this.sendBtn) this.sendBtn.disabled = b;
-		if (this.stopBtn) this.stopBtn.disabled = !b;
+		this.sendBtn.innerHTML = b ? `<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg>` : `<svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+		this.sendBtn.title = b ? t("Stop") : t("Send");
+		this.sendBtn.setAttribute("aria-label", this.sendBtn.title);
+		this.bar.classList.toggle("busy", b);
+		this.root.classList.toggle("busy", b);
+		this.onBusy(b);
+		this.refresh();
 	}
 
-	private async send(): Promise<void> {
-		const text = this.input.value.trim();
-		if (!text || this.busy) return;
-		const st = await this.host!.status();
-		if (!st.hasKey && !(await this.askKey())) return;
-		this.input.value = "";
-		this.log.append(el("div", "ai-user", text));
-		this.log.scrollTop = this.log.scrollHeight;
-		this.setBusy(true);
-		await this.host!.send(text);
-	}
-
-	private onEvent(ev: { type: string; delta?: string; text?: string; name?: string; input?: unknown }): void {
+	private onEvent(ev: AiEvent): void {
 		switch (ev.type) {
 			case "start":
 				// 1 回の依頼でした変更は、「元に戻す」1 回で戻せるように 1 段にまとめる
@@ -125,7 +176,7 @@ export class AiChat {
 					this.current = { box, text: "" };
 				}
 				this.current.text += ev.delta ?? "";
-				this.current.box.replaceChildren(renderMarkdown(this.current.text));
+				this.current.box.replaceChildren(renderMarkdown(this.current.text.trim().replace(/\n{3,}/g, "\n\n")));
 				this.log.scrollTop = this.log.scrollHeight;
 				break;
 			case "tool":
@@ -198,6 +249,8 @@ function toolLabel(name: string, input: unknown): string {
 		case "disconnect": return t("Disconnecting {0} → {1}", String(i.from), String(i.to));
 		case "set_time": return t("Setting {0} of {1}", String(i.property), String(i.object));
 		case "set_property": return t("Setting {0} of {1}", String(i.property), String(i.object));
+		case "edit_model": return t("Changing the model ({0} steps)", Array.isArray(i.steps) ? i.steps.length : 0);
+		case "run_experiment": return t("Running an experiment ({0} replications)", String(i.replications ?? 10));
 		case "run_simulation": return t("Running the simulation for {0} h", String(i.hours));
 		case "get_stats": return t("Reading the statistics");
 		default: return name;

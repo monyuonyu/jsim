@@ -102,8 +102,9 @@ export class History {
 		this.onEdit();
 	}
 
-	canUndo(): boolean { return this.undoStack.length > 0; }
-	canRedo(): boolean { return this.redoStack.length > 0; }
+	// 変えてすぐ（まだ控えを取っていない時）に押しても効くように、先に控えを取る
+	canUndo(): boolean { this.flush(); return this.undoStack.length > 0; }
+	canRedo(): boolean { this.flush(); return this.redoStack.length > 0; }
 
 	undo(): void {
 		clearTimeout(this.timer);

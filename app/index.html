@@ -18,17 +18,19 @@
 			<div id="view"></div>
 			<div id="dashboard"></div>
 			<div id="experiment"></div>
+			<div id="aibar"></div>
 			<div id="toast"></div>
 		</div>
 		<div id="right" class="dock">
-			<div id="right-tabs"><div class="rtab active" id="rtab-props"></div><div class="rtab" id="rtab-ai"></div></div>
-			<div id="props"></div>
-			<div id="ai" hidden></div>
+			<div id="right-tabs"><div class="rtab active" id="rtab-ai"></div><div class="rtab" id="rtab-props"></div><button id="right-close" type="button">×</button></div>
+			<div id="ai"></div>
+			<div id="props" hidden></div>
 		</div>
 	</div>
 	<div id="statusbar"></div>
 </div>
 <input type="file" id="file-open" accept=".cfg" hidden>
+<input type="file" id="file-3d" multiple hidden>
 <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
