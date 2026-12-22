@@ -60,8 +60,11 @@ abstract class BaseEvent {
 }
 
 class Event extends BaseEvent {
-	node: EventNode | null = null;
-	next: Event | null = null;
+	/** 待ち行列（ヒープ）の中の位置。入っていなければ -1 */
+	pos = -1;
+	constructor(readonly tick: number, readonly priority: number, readonly seq: number) {
+		super();
+	}
 }
 
 class ConditionalEvent extends BaseEvent {
@@ -72,127 +75,84 @@ class ConditionalEvent extends BaseEvent {
 	}
 }
 
-class EventNode {
-	head: Event | null = null;
-	tail: Event | null = null;
-	removed = false;
-
-	constructor(readonly schedTick: number, readonly priority: number) {}
-
-	addEvent(e: Event, fifo: boolean): void {
-		if (this.head === null) {
-			this.head = e;
-			this.tail = e;
-			e.next = null;
-			return;
-		}
-		if (fifo) {
-			this.tail!.next = e;
-			this.tail = e;
-			e.next = null;
-		}
-		else {
-			e.next = this.head;
-			this.head = e;
-		}
-	}
-
-	removeEvent(evt: Event): void {
-		if (this.head === evt) {
-			this.head = evt.next;
-			if (evt.next === null)
-				this.tail = null;
-			return;
-		}
-		let prev = this.head!;
-		while (prev.next !== evt)
-			prev = prev.next!;
-		prev.next = evt.next;
-		if (evt.next === null)
-			this.tail = prev;
-	}
+/** a を b より先に実行するか。時刻 → 優先度（小さい方が先）→ 並び番号 */
+function before(a: Event, b: Event): boolean {
+	if (a.tick !== b.tick) return a.tick < b.tick;
+	if (a.priority !== b.priority) return a.priority < b.priority;
+	return a.seq < b.seq;
 }
 
-function nodeLess(a: EventNode, b: EventNode): boolean {
-	if (a.schedTick !== b.schedTick)
-		return a.schedTick < b.schedTick;
-	return a.priority < b.priority;
-}
+/**
+ * 事象の待ち行列。事象が自分の位置を覚えている 4 分木のヒープ。
+ *
+ * Java 版は「時刻と優先度が同じ事象の束」を赤黒木に並べる。ここでは束を作らず、事象に並び番号を付けて同じ順番にする:
+ * 後ろに並ぶもの（FIFO）には増えていく正の番号、前に割り込むもの（LIFO）には減っていく負の番号。
+ * 入れる・取り出す・途中で取り消すのどれも、同じ時刻に事象がいくつ重なっていても O(log n)。
+ */
+class EventQueue {
+	private readonly h: Event[] = [];
+	private count = 0;
 
-/** 時刻と優先度で並べた事象の束の集まり（Java 版は赤黒木。ここはヒープと表で同じ順番を作る） */
-class EventTree {
-	private heap: EventNode[] = [];
-	private byKey = new Map<string, EventNode>();
+	get size(): number { return this.h.length; }
+	peek(): Event | null { return this.h.length > 0 ? this.h[0] : null; }
+	events(): readonly Event[] { return this.h; }
 
-	private static key(tick: number, prio: number): string {
-		return tick + ":" + prio;
+	add(tick: number, priority: number, fifo: boolean): Event {
+		const n = ++this.count;
+		const e = new Event(tick, priority, fifo ? n : -n);
+		this.h.push(e);
+		this.up(e, this.h.length - 1);
+		return e;
 	}
 
-	createOrFindNode(tick: number, prio: number): EventNode {
-		const k = EventTree.key(tick, prio);
-		let node = this.byKey.get(k);
-		if (node !== undefined)
-			return node;
-		node = new EventNode(tick, prio);
-		this.byKey.set(k, node);
-		this.push(node);
-		return node;
-	}
-
-	removeNode(node: EventNode): boolean {
-		const k = EventTree.key(node.schedTick, node.priority);
-		if (this.byKey.get(k) !== node)
-			return false;
-		this.byKey.delete(k);
-		node.removed = true;  // ヒープからは、先頭に来たときに捨てる
-		return true;
-	}
-
-	getNextNode(): EventNode | null {
-		while (this.heap.length > 0 && this.heap[0].removed)
-			this.pop();
-		return this.heap.length > 0 ? this.heap[0] : null;
-	}
-
-	nodes(): EventNode[] {
-		return [...this.byKey.values()].sort((a, b) => (nodeLess(a, b) ? -1 : nodeLess(b, a) ? 1 : 0));
+	remove(e: Event): void {
+		const h = this.h, i = e.pos;
+		if (i < 0 || h[i] !== e)
+			throw new ProcessError("Tried to remove an event that could not be found");
+		e.pos = -1;
+		const last = h.pop()!;
+		if (last === e) return;
+		if (i > 0 && before(last, h[(i - 1) >> 2])) this.up(last, i);
+		else this.down(last, i);
 	}
 
 	reset(): void {
-		this.heap = [];
-		this.byKey.clear();
+		for (const e of this.h) e.pos = -1;
+		this.h.length = 0;
+		this.count = 0;
 	}
 
-	private push(n: EventNode): void {
-		const h = this.heap;
-		h.push(n);
-		let i = h.length - 1;
+	private up(e: Event, i: number): void {
+		const h = this.h;
 		while (i > 0) {
-			const p = (i - 1) >> 1;
-			if (!nodeLess(h[i], h[p]))
-				break;
-			[h[i], h[p]] = [h[p], h[i]];
+			const p = (i - 1) >> 2, q = h[p];
+			if (!before(e, q)) break;
+			h[i] = q;
+			q.pos = i;
 			i = p;
 		}
+		h[i] = e;
+		e.pos = i;
 	}
 
-	private pop(): void {
-		const h = this.heap;
-		const last = h.pop()!;
-		if (h.length === 0)
-			return;
-		h[0] = last;
-		let i = 0;
+	private down(e: Event, i: number): void {
+		const h = this.h, n = h.length;
 		for (;;) {
-			const l = 2 * i + 1, r = l + 1;
-			let m = i;
-			if (l < h.length && nodeLess(h[l], h[m])) m = l;
-			if (r < h.length && nodeLess(h[r], h[m])) m = r;
-			if (m === i)
-				break;
-			[h[i], h[m]] = [h[m], h[i]];
-			i = m;
+			let c = 4 * i + 1;
+			if (c >= n) break;
+			let m = h[c];
+			const end = c + 4 < n ? c + 4 : n;
+			for (let k = c + 1; k < end; k++) {
+				const x = h[k];
+				if (before(x, m)) { m = x; c = k; }
+			}
+			if (!before(m, e)) break;
+			h[i] = m;
+			m.pos = i;
+			i = c;
 		}
+		h[i] = e;
+		e.pos = i;
 	}
 }
 
@@ -233,7 +193,7 @@ let currentManager: EventManager | null = null;
 let scheduleDisabled = false;
 
 export class EventManager {
-	private readonly eventTree = new EventTree();
+	private readonly queue = new EventQueue();
 	private readonly condEvents: ConditionalEvent[] = [];
 
 	private currentTick = 0;
@@ -283,15 +243,13 @@ export class EventManager {
 		this.oneSimTime = false;
 		this.targetTick = MAX_TICK;
 		this.trcListener = null;
-		for (const node of this.eventTree.nodes()) {
-			for (let e = node.head; e !== null; e = e.next) {
-				if (e.handle !== null) {
-					e.handle.event = null;
-					e.handle = null;
-				}
+		for (const e of this.queue.events()) {
+			if (e.handle !== null) {
+				e.handle.event = null;
+				e.handle = null;
 			}
 		}
-		this.eventTree.reset();
+		this.queue.reset();
 		for (const c of this.condEvents) {
 			if (c.handle !== null)
 				c.handle.event = null;
@@ -337,20 +295,19 @@ export class EventManager {
 		this.timelistener.timeRunning();
 		try {
 			for (;;) {
-				const nextNode = this.eventTree.getNextNode();
-				if (nextNode === null || this.currentTick >= this.targetTick)
+				const next = this.queue.peek();
+				if (next === null || this.currentTick >= this.targetTick)
 					this.executeEvents = false;
 
 				if (!this.executeEvents)
 					break;
 
 				// 次の事象が今の時刻なら実行する
-				if (nextNode!.schedTick === this.currentTick) {
-					const nextEvent = nextNode!.head!;
-					const nextTarget = nextEvent.target!;
-					const node = nextNode!;
-					this.trace(l => l.traceEvent(node.schedTick, node.priority, nextTarget));
-					this.removeEvent(nextEvent);
+				if (next!.tick === this.currentTick) {
+					const nextTarget = next!.target!;
+					if (this.trcListener !== null)
+						this.trace(l => l.traceEvent(next!.tick, next!.priority, nextTarget));
+					this.removeEvent(next!);
 					if (this.oneEvent) {
 						this.oneEvent = false;
 						this.executeEvents = false;
@@ -361,13 +318,13 @@ export class EventManager {
 				}
 
 				// 時刻を進める前に、条件つきの事象を調べる
-				if (nextNode!.schedTick > this.nextTick) {
+				if (next!.tick > this.nextTick) {
 					if (this.condEvents.length > 0) {
 						this.evaluateConditions();
 						if (!this.executeEvents)
 							continue;
 					}
-					this.nextTick = this.eventTree.getNextNode()!.schedTick;
+					this.nextTick = this.queue.peek()!.tick;
 					if (this.nextTick === this.currentTick)
 						continue;
 					if (this.oneSimTime) {
@@ -396,7 +353,8 @@ export class EventManager {
 	private executeTarget(t: ProcessTarget): boolean {
 		try {
 			t.process();
-			this.trace(l => l.traceProcessEnd());
+			if (this.trcListener !== null)
+				this.trace(l => l.traceProcessEnd());
 			return true;
 		}
 		catch (e) {
@@ -416,14 +374,11 @@ export class EventManager {
 				this.trcListener?.traceConditionalEvalEnded(bool, c.target!);
 				if (bool) {
 					this.condEvents.splice(i, 1);
-					const node = this.eventTree.createOrFindNode(this.currentTick, 0);
-					const evt = new Event();
-					evt.node = node;
+					const evt = this.queue.add(this.currentTick, 0, true);
 					evt.target = c.target;
 					evt.handle = c.handle;
 					if (evt.handle !== null)
 						evt.handle.event = evt;
-					node.addEvent(evt, true);
 					continue;
 				}
 				i++;
@@ -439,13 +394,7 @@ export class EventManager {
 	}
 
 	private removeEvent(evt: Event): void {
-		const node = evt.node!;
-		node.removeEvent(evt);
-		if (node.head === null) {
-			if (!this.eventTree.removeNode(node))
-				throw new ProcessError("Tried to remove an eventnode that could not be found");
-		}
-		evt.node = null;
+		this.queue.remove(evt);
 		evt.target = null;
 		if (evt.handle !== null) {
 			evt.handle.event = null;
@@ -496,9 +445,9 @@ export class EventManager {
 	static startProcess(t: ProcessTarget): void {
 		const em = EventManager.current();
 		em.assertCanSchedule();
-		em.trace(l => l.traceProcessStart(t));
+		if (em.trcListener !== null) em.trace(l => l.traceProcessStart(t));
 		t.process();
-		em.trace(l => l.traceProcessEnd());
+		if (em.trcListener !== null) em.trace(l => l.traceProcessEnd());
 	}
 
 	/** 予約した事象を、実行せずに取り消す */
@@ -527,7 +476,7 @@ export class EventManager {
 	                    fn: (l: EventTraceListener, tick: number, prio: number, t: ProcessTarget) => void): void {
 		const ev = handle.event!;
 		if (ev instanceof Event)
-			this.trace(l => fn(l, ev.node!.schedTick, ev.node!.priority, ev.target!));
+			this.trace(l => fn(l, ev.tick, ev.priority, ev.target!));
 		else
 			this.trace(l => fn(l, -1, -1, ev.target!));
 	}
@@ -537,9 +486,9 @@ export class EventManager {
 	                        t: ProcessTarget, handle: EventHandle | null): void {
 		const schedTick = this.calculateEventTime(waitLength);
 		this.addEvent(schedTick, eventPriority, fifo, t, handle);
-		const next = this.eventTree.getNextNode()!;
-		if (this.nextTick > next.schedTick)
-			this.nextTick = next.schedTick;
+		const next = this.queue.peek()!;
+		if (this.nextTick > next.tick)
+			this.nextTick = next.tick;
 	}
 
 	private _scheduleTicks(waitLength: number, eventPriority: number, fifo: boolean,
@@ -549,23 +498,20 @@ export class EventManager {
 		// Java 版は、札の検査の後・事象を束に入れる前に記録する
 		if (handle !== null && handle.isScheduled())
 			throw new ProcessError("Tried to schedule using an EventHandle already in use");
-		this.trace(l => l.traceSchedProcess(schedTick, eventPriority, t));
+		if (this.trcListener !== null)
+			this.trace(l => l.traceSchedProcess(schedTick, eventPriority, t));
 		this.addEvent(schedTick, eventPriority, fifo, t, handle);
 	}
 
 	private addEvent(schedTick: number, eventPriority: number, fifo: boolean,
 	                 t: ProcessTarget, handle: EventHandle | null): void {
-		const node = this.eventTree.createOrFindNode(schedTick, eventPriority);
-		const evt = new Event();
-		evt.node = node;
+		if (handle !== null && handle.isScheduled())
+			throw new ProcessError("Tried to schedule using an EventHandle already in use");
+		const evt = this.queue.add(schedTick, eventPriority, fifo);
 		evt.target = t;
 		evt.handle = handle;
-		if (handle !== null) {
-			if (handle.isScheduled())
-				throw new ProcessError("Tried to schedule using an EventHandle already in use");
+		if (handle !== null)
 			handle.event = evt;
-		}
-		node.addEvent(evt, fifo);
 	}
 
 	private _schedUntil(t: ProcessTarget, cond: Conditional, handle: EventHandle | null): void {
@@ -639,11 +585,8 @@ export class EventManager {
 
 	/** 予約されている事象の一覧（時刻・優先度・説明） */
 	getEventDataList(): { ticks: number; priority: number; description: string }[] {
-		const out: { ticks: number; priority: number; description: string }[] = [];
-		for (const node of this.eventTree.nodes())
-			for (let e = node.head; e !== null; e = e.next)
-				out.push({ ticks: node.schedTick, priority: node.priority, description: e.target!.getDescription() });
-		return out;
+		return [...this.queue.events()].sort((a, b) => (before(a, b) ? -1 : 1))
+			.map(e => ({ ticks: e.tick, priority: e.priority, description: e.target!.getDescription() }));
 	}
 
 	toString(): string {

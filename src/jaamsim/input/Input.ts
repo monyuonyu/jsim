@@ -284,7 +284,13 @@ export function javaToString(o: unknown, isInt = false): string {
 	return String(o);
 }
 
+const NO_EXAMPLES: string[] = [];
+
 export abstract class Input<T> {
+	/** キーワードの説明と例（Entity.setKeywordDoc が入れる。Java の @Keyword の代わり） */
+	keywordDescription: string | null = null;
+	keywordExamples: string[] = NO_EXAMPLES;
+
 	static readonly INP_ERR_COUNT = "Expected an input with %s value(s), received: %s";
 	static readonly INP_ERR_RANGECOUNT = "Expected an input with %d to %d values, received: %s";
 	static readonly INP_ERR_RANGECOUNTMIN = "Expected an input with at least %d values, received: %s";

@@ -62,7 +62,6 @@ export interface KeywordDoc {
 	exampleList: string[];
 }
 
-const keywordDocs = new WeakMap<object, KeywordDoc>();
 
 /**
  * Abstract class that encapsulates the methods and data needed to create a
@@ -223,16 +222,17 @@ export class Entity {
 	 * 説明の文は英語のまま渡す（表示するときに辞書で引く）。
 	 */
 	setKeywordDoc(input: Input<any>, description: string, exampleList: string[]): void {
-		keywordDocs.set(input, { description, exampleList });
+		// 荷物を 1 個作るたびに 20 回ほど呼ばれる。前は WeakMap に入れていたが、荷物が何十万個も残ると掃除と作り直しに時間を取られた
+		input.keywordDescription = description;
+		input.keywordExamples = exampleList;
 	}
 
 	/** setKeywordDoc で持たせた説明と例（無ければ null） */
 	static getKeywordDoc(input: Input<any>): KeywordDoc | null {
-		const inp = input as unknown as { isSynonym?: () => boolean; input?: Input<any> };
-		let doc = keywordDocs.get(input);
-		if (doc === undefined && inp.isSynonym?.() && inp.input !== undefined)
-			doc = keywordDocs.get(inp.input);
-		return doc ?? null;
+		let inp = input as Input<any> & { isSynonym?: () => boolean; input?: Input<any> };
+		if (inp.keywordDescription === null && inp.isSynonym?.() && inp.input !== undefined)
+			inp = inp.input;
+		return inp.keywordDescription === null ? null : { description: inp.keywordDescription, exampleList: inp.keywordExamples };
 	}
 
 	static readonly nameInputCallback: InputCallback = new (class extends InputCallback {

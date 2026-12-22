@@ -4,14 +4,13 @@
 土台は [JaamSim](https://github.com/jaamsim/jaamsim)（Java、Apache-2.0）。これを TypeScript に全部移し、
 ブラウザと Electron（Windows・Linux のアプリ）で動かす。
 
-## 今の状態（2026-09-30）
+## 今の状態（2026-12-22）
 
-- **計算の部分（画面なし）は移し終えた。** 約 400 ファイル・8 万行。
-  JaamSim の例題 91 個を Java 版と TS 版で流し、全部の出力（1 つの例題で数千〜数十万行）を突き合わせて、
-  90 個が完全に一致した（残りの 1 個は、TS 版が遅くて試験の時間切れになったもの）。
-- **画面はまだ無い。** 次に three.js で 3D の画面を作り、Electron でアプリにする。
+- **計算の部分は移し終え、いまは本家の先へ進めている。** 約 400 ファイル・8 万行。
+- **本家との答え合わせ**: JaamSim の例題 91 個を、最後の出力だけでなく、途中の事象の順番まで 1 件ずつ突き合わせている（`docs/VERIFY.md`）。
+- **画面**: 自作の描画エンジン（`app/src/purin`。WebGL2、外部のライブラリなし）で 3D 表示する。モデルの中を歩くこともできる。
+- **本家と違う作りにした所**: 事象の待ち行列（途中の取り消しも O(log n)）、ベータ分布の乱数（計算の無駄を省いた）。どちらも結果は本家と同じ。
 - 画面の言葉は最初から日本語（多言語にできる。`src/jaamsim/i18n`）。用語は `docs/glossary-ja.md`（案）。
-- 速さは今、Java 版のおよそ半分。
 
 ## ダウンロード
 
@@ -24,6 +23,7 @@ Node.js 22 以降が要る。
 ```sh
 npm install
 npm test                                            # 試験
+npm run verify -- --models 例題のフォルダ              # 本家の例題 91 個と答え合わせ（Java は要らない）
 node --import tsx tools/run-model.ts test/models/m1.cfg   # モデル（.cfg）を最後まで流し、結果の出力を表示する
 ```
 
@@ -34,7 +34,7 @@ JaamSim の `.cfg` ファイルがそのまま読める。部品の定義（`aut
 
 `docs/PORTING.md` にまとめた（Java の 1 ファイル → TypeScript の 1 ファイル、名前は Java と同じ、
 数の文字列化は Java と同じ結果になるようにする、など）。
-Java 版と結果を比べる道具は `ref/`（Java 側）と `tools/`（`cmp-examples.sh` で例題を全部比べる）。
+Java 版と結果を比べる道具は `tools/verify/`（使い方と結果は `docs/VERIFY.md`）。前の道具は `ref/` と `tools/cmp-examples.sh`。
 
 ## ライセンス
 

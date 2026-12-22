@@ -38,15 +38,6 @@ function jint(x: number): number {
 	return Math.trunc(x);
 }
 
-/** Java の Double.doubleToLongBits（NaN は 0x7ff8000000000000L にそろえる） */
-function doubleToLongBits(x: number): bigint {
-	if (Number.isNaN(x))
-		return 0x7ff8000000000000n;
-	const dv = new DataView(new ArrayBuffer(8));
-	dv.setFloat64(0, x);
-	return dv.getBigInt64(0);
-}
-
 export class BetaDistribution extends Distribution {
 	private readonly alphaInput: SampleInput;
 
@@ -183,32 +174,12 @@ export class BetaDistribution extends Distribution {
 
 	private static readonly HALF_LOG_TWO_PI = .9189385332046727;
 
-	/** Java の long 0x8000000000000000L（= Long.MIN_VALUE） */
-	private static readonly SGN_MASK: bigint = -0x8000000000000000n;
-
-	/** long の計算は BigInt で行い、Java の long のあふれまで同じにする */
-	private static equals(x: number, y: number, maxUlps: number): boolean {
-		let xInt = doubleToLongBits(x);
-		let yInt = doubleToLongBits(y);
-
-		// Make lexicographically ordered as a two's-complement integer.
-		if (xInt < 0n) {
-			xInt = BigInt.asIntN(64, BetaDistribution.SGN_MASK - xInt);
-		}
-		if (yInt < 0n) {
-			yInt = BigInt.asIntN(64, BetaDistribution.SGN_MASK - yInt);
-		}
-
-		// Math.abs(long)（Long.MIN_VALUE はそのまま Long.MIN_VALUE）
-		const diff = BigInt.asIntN(64, xInt - yInt);
-		const absDiff = diff < 0n ? BigInt.asIntN(64, -diff) : diff;
-		const isEqual = absDiff <= BigInt(maxUlps);
-
-		return isEqual && !Double.isNaN(x) && !Double.isNaN(y);
-	}
-
+	/**
+	 * Java 版は「隣どうしの浮動小数点数か」も見るが、ここで使う差（0 との 1e-50、[0,1] の中の 1e-9）はそれより必ず広いので、
+	 * 答えは変わらない（long の計算を BigInt でまねると、乱数 1 個に 0.1 ms 以上かかっていた）
+	 */
 	private static near(x: number, y: number, eps: number): boolean {
-		return BetaDistribution.equals(x, y, 1) || Math.abs(y - x) <= eps;
+		return Math.abs(y - x) <= eps;
 	}
 
 	/** n は Java の int */
@@ -280,7 +251,22 @@ export class BetaDistribution extends Distribution {
 
 	}
 
+	// 1 個の乱数を引くあいだ同じ (p, q) で何十回も呼ばれるので、最後の答えを覚えておく
+	private static lastP = Double.NaN;
+	private static lastQ = Double.NaN;
+	private static lastLogBeta = Double.NaN;
+
 	static logBeta(p: number, q: number): number {
+		const B = BetaDistribution;
+		if (p !== B.lastP || q !== B.lastQ) {
+			B.lastLogBeta = B.computeLogBeta(p, q);
+			B.lastP = p;
+			B.lastQ = q;
+		}
+		return B.lastLogBeta;
+	}
+
+	private static computeLogBeta(p: number, q: number): number {
 		if (Double.isNaN(p) || Double.isNaN(q) || (p <= 0.0) || (q <= 0.0)) {
 			return Double.NaN;
 		}
