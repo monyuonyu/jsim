@@ -398,9 +398,11 @@ const COMMANDS: Record<string, Command> = {
 			const l = a.need([], true);
 			if (l[0] !== undefined) readFile(l[0]);
 			screen();
-			const electron = join(ROOT, "node_modules/electron/dist", process.platform === "win32" ? "electron.exe" : "electron");
+			// 入れたアプリのコマンドなら、そのアプリ自身が画面
+			const own = process.versions.electron !== undefined, { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
+			const electron = own ? process.execPath : join(ROOT, "node_modules/electron/dist", process.platform === "win32" ? "electron.exe" : "electron");
 			if (!existsSync(electron)) throw new FileError("画面の部品がそろっていない。npm install をしてから");
-			spawn(electron, [ROOT, ...l.slice(0, 1).map(f => resolve(f))], { detached: true, stdio: "ignore" }).unref();
+			spawn(electron, [...(own ? [] : [ROOT]), ...l.slice(0, 1).map(f => resolve(f))], { detached: true, stdio: "ignore", env }).unref();
 			return 0;
 		},
 	},

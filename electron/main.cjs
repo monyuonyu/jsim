@@ -2,6 +2,7 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net } = require("electron");
 const { pathToFileURL } = require("node:url");
 const { setupAi } = require("./ai.cjs");
+const { jobFile, renderJob } = require("./render.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -133,13 +134,13 @@ ipcMain.handle("save-model", async (_ev, { path: p, text, as }) => {
 });
 
 app.whenReady().then(() => {
-	setupAi();
+	if (jobFile === undefined) setupAi();
 	protocol.handle("app", req => {
 		const rel = decodeURIComponent(new URL(req.url).pathname);
 		const file = path.normalize(path.join(ROOT, rel));
 		if (!file.startsWith(ROOT)) return new Response("forbidden", { status: 403 });
 		return net.fetch(pathToFileURL(file).toString());
 	});
-	createWindow();
+	if (jobFile === undefined) createWindow(); else renderJob();
 });
 app.on("window-all-closed", () => app.quit());
