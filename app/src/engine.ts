@@ -8,6 +8,8 @@ import {
 } from "../../src/jaamsim/internal.ts";
 import type { RunListener } from "../../src/jaamsim/basicsim/RunListener.ts";
 import { installVfs, putUserFile } from "./vfs.ts";
+import { getLang } from "./i18n.ts";
+import { speak } from "./messages.ts";
 
 export type RunState = "idle" | "running" | "paused" | "ended";
 
@@ -26,6 +28,7 @@ export class Engine {
 
 	constructor() {
 		installVfs();
+		speak(getLang());
 		Log.addListener({ update: () => { for (const l of Log.getLog(this.logIndex)) { this.log.push(l); this.logIndex++; } } });
 		this.newModel();
 	}
@@ -42,14 +45,14 @@ export class Engine {
 	/** モデルの名前（開いたファイルの名前） */
 	modelName = "";
 
-	newModel(cfgText?: string, name = "model"): void {
+	newModel(cfgText?: string, name = "model", path?: string): void {
 		this.modelName = name;
 		this.sm = new JaamSimModel(name);
 		this.sm.autoLoad();
 		// 読む前から記録を始める。ファイルから読んだ物も「足した物・変えた物」になり、保存（saveText）で全部書き出せる
 		this.sm.setRecordEdits(true);
 		if (cfgText !== undefined)
-			this.readText(cfgText);
+			this.readText(cfgText, path);
 		// 画面の側で時間を進めるので、実時間の設定は使わない
 		const sim = this.sm.getSimulation()!;
 		InputAgent.applyArgs(sim, "RealTime", "FALSE");
@@ -70,7 +73,7 @@ export class Engine {
 		catch (ex) {
 			// 作りかけのモデル（つないでいない部品など）も開く。入力の誤りは知らせるだけ（JaamSim の画面と同じ）
 			if (!(ex instanceof InputErrorException)) throw ex;
-			this.warning = this.log.slice(before).filter(l => /error/i.test(l)).join("\n") || String(ex);
+			this.warning = this.log.slice(before).filter(l => /error|誤り/i.test(l)).join("\n") || String(ex);
 		}
 	}
 
@@ -126,16 +129,21 @@ export class Engine {
 		this.changed();
 	}
 
-	private ensureStarted(): boolean {
-		if (this.state !== "idle")
-			return true;
-		// 入力の確かめ（Java の configure の後半と同じ）
+	/** 流す前の、入力の確かめ（Java の configure の後半と同じ）。足りない・おかしい所を「部品: 理由」で返す */
+	problems(): string[] {
 		const errs: string[] = [];
 		for (const e of this.sm.getClonesOfIterator(Entity)) {
 			if (e.hasClone()) continue;
 			try { e.validate(); }
 			catch (ex) { errs.push(`${e.getName()}: ${ex instanceof Error ? ex.message : String(ex)}`); }
 		}
+		return errs;
+	}
+
+	private ensureStarted(): boolean {
+		if (this.state !== "idle")
+			return true;
+		const errs = this.problems();
 		if (errs.length > 0) {
 			this.error = errs.join("\n");
 			this.changed();
@@ -201,18 +209,20 @@ export class Engine {
 	/** 最初から流して、simSeconds（秒）の時点まで一気に進める（AI の道具が使う）。誤りがあれば文で返す */
 	runFor(simSeconds: number): string | null {
 		this.reset();
-		if (!this.ensureStarted()) {
-			const e = this.error;
-			this.error = null;
-			return e ?? "始められない";
+		return this.advanceTo(simSeconds);
+	}
+
+	/** 今の時点から、simSeconds（秒）の時点まで一気に進める。誤りがあれば文で返す */
+	advanceTo(simSeconds: number): string | null {
+		if (this.ensureStarted()) {
+			const em = this.sm.getEventManager();
+			em.resumeTicks(em.secondsToNearestTick(simSeconds));
+			if (this.state === "running") this.state = "paused";
+			this.changed();
 		}
-		const em = this.sm.getEventManager();
-		em.resumeTicks(em.secondsToNearestTick(simSeconds));
-		if (this.state === "running") this.state = "paused";
-		this.changed();
 		const e = this.error;
 		this.error = null;
-		return e;
+		return e ?? (this.state === "idle" ? "始められない" : null);
 	}
 
 	/** モデルを .cfg の文字列にする */

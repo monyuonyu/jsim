@@ -23,6 +23,8 @@ export interface TimeSpec {
 	kind: DistKind;
 	params: number[];
 	unit: TimeUnitName;
+	/** 数と分布では表せない設定（式や、ほかの部品の値）。そのままの文字で持つ */
+	raw?: string;
 }
 
 /** 分布の種類ごとの JaamSim のクラスと、項目（キーワードと画面の名前、時間か） */
@@ -102,7 +104,7 @@ export class ModelOps {
 		return this.engine.displayEntities().filter(e =>
 			!e.isGenerated() && this.defOf(e) !== undefined && !this.isInner(e)
 			// ただの DisplayEntity（JaamSim のモデルの床の絵など）は、取り込んだ形を持つ物だけ出す
-			&& (clsName(e) !== "DisplayEntity" || this.shapeName(e) !== null));
+			&& (clsName(e) !== "DisplayEntity" || this.assets.has(this.shapeName(e) ?? "")));
 	}
 
 	isInner(e: Entity): boolean {
@@ -349,7 +351,7 @@ export class ModelOps {
 		const copy = this.place(def.id, x + dx, y + dy);
 		if (shape !== null && this.assets.get(shape) !== null) this.setShape(copy, shape);
 		for (const p of def.props) {
-			if (p.kind === "time") this.setTime(copy, p.key, this.getTime(ent, p.key));
+			if (p.kind === "time") this.copyTime(ent, copy, p.key);
 			else {
 				const v = this.engine.getInputString(ent, p.key);
 				if (v !== "") this.engine.setInput(copy, p.key, v);
@@ -421,10 +423,25 @@ export class ModelOps {
 					if (mm && mm[2]) unit = mm[2] as TimeUnitName;
 					return mm ? Number(mm[1]) : NaN;
 				});
-				return { kind: kind as DistKind, params, unit };
+				// 分布の項目が式や別の部品の値なら、分布の名前のまま扱う
+				return params.every(Number.isFinite) ? { kind: kind as DistKind, params, unit } : { kind: "const", params: [NaN], unit, raw: v };
 			}
 		}
-		return { kind: "const", params: [0], unit: "s" };
+		return v === "" ? { kind: "const", params: [0], unit: "s" } : { kind: "const", params: [NaN], unit: "s", raw: v };
+	}
+
+	/** 時間の設定を写す。その部品だけの分布に式が入っていれば、分布ごと写す（元を消しても残るように） */
+	private copyTime(from: Entity, to: Entity, key: string): void {
+		const e = this.engine, spec = this.getTime(from, key), own = this.find(this.helperName(from, key));
+		if (spec.raw === undefined || own === null || spec.raw !== own.getName()) { this.setTime(to, key, spec); return; }
+		const d = Object.values(DISTS).find(x => x.cls === clsName(own))!, name = this.helperName(to, key), old = this.find(name);
+		if (old !== null) { e.setInput(to, key, "0 s"); e.remove(old); }
+		const h = e.define(d.cls!, name);
+		for (const k of ["UnitType", "Position", "MinValue", "MaxValue", ...d.params.map(p => p.key)]) {
+			const v = e.getInputString(own, k);
+			if (v !== "") e.setInput(h, k, v);
+		}
+		e.setInput(to, key, name);
 	}
 
 	setTime(ent: Entity, key: string, spec: TimeSpec): void {
@@ -432,6 +449,11 @@ export class ModelOps {
 		const hname = this.helperName(ent, key);
 		let helper = this.find(hname);
 		const def = DISTS[spec.kind];
+		if (spec.raw !== undefined) {
+			e.setInput(ent, key, spec.raw);
+			if (helper !== null && !new RegExp(`(^|[^\\w])${hname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w])`).test(spec.raw)) e.remove(helper);
+			return;
+		}
 		if (def.cls === null) {
 			e.setInput(ent, key, `${fmt(spec.params[0])} ${spec.unit}`);
 			if (helper !== null) e.remove(helper);

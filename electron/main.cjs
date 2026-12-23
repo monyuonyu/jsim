@@ -109,6 +109,11 @@ ipcMain.handle("relaunch-soft-gl", () => {
 	return true;
 });
 
+/** 起こした時の引数で渡されたモデル（jsim open モデル.cfg、ファイルの関連付け） */
+ipcMain.handle("first-model", () => {
+	const p = process.argv.slice(1).find(a => /\.cfg(\.txt)?$/i.test(a));
+	return p === undefined || !fs.existsSync(p) ? null : { path: path.resolve(p), name: path.basename(p), text: fs.readFileSync(p, "utf8") };
+});
 ipcMain.handle("open-model", async () => {
 	const r = await dialog.showOpenDialog(win, { filters: [{ name: "jsim / JaamSim", extensions: ["cfg"] }], properties: ["openFile"] });
 	if (r.canceled || r.filePaths.length === 0) return null;

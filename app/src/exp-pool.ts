@@ -3,6 +3,7 @@
  * 終わった Worker に次の仕事を渡すので、重い案と軽い案が混ざっていても手が空かない。
  */
 import { ExpRunner, type ExpSpec, type Job, type RunResult } from "./exp-core.ts";
+import { getLang } from "./i18n.ts";
 import { putUserFile } from "./vfs.ts";
 
 export interface PoolRun { done: Promise<RunResult[]>; stop(): void; workers: number }
@@ -26,7 +27,7 @@ export function runExperiment(spec: ExpSpec, reps: number, want: number, onResul
 	try {
 		let fellBack = false;
 		for (let i = 0; i < n; i++) {
-			const w = new Worker(new URL("./exp-worker.ts", import.meta.url), { type: "module" });
+			const w = new Worker(new URL("./exp-worker.ts", import.meta.url), { type: "module", name: getLang() });
 			let cur: Job | null = null;
 			const next = () => { cur = stopped ? null : jobs.shift() ?? null; if (cur !== null) w.postMessage({ job: cur }); else if (results.length === all) finish(); };
 			w.onmessage = (ev: MessageEvent<RunResult>) => { got(ev.data); next(); };

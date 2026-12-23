@@ -13,6 +13,10 @@ const PREFIX = "../../resources/";
 /** 利用者のファイル（開いたモデルなど）。道 → 中身 */
 const userFiles = new Map<string, string>();
 
+/** 上のどれにも無い時に読みに行く所（コマンドでは、ディスクのファイル） */
+let elsewhere: (path: string) => string | null = () => null;
+export function readElsewhere(read: typeof elsewhere): void { elsewhere = read; }
+
 export function putUserFile(path: string, text: string): void {
 	userFiles.set(path, text);
 }
@@ -34,6 +38,8 @@ export function installVfs(): void {
 		// まだファイルになっていない新しいモデルでは、道が付かない（名前だけになる）
 		const u = userFiles.get(path) ?? userFiles.get("/model/" + path.substring(path.lastIndexOf("/") + 1));
 		if (u !== undefined) return u;
+		const e = elsewhere(path);
+		if (e !== null) return e;
 		throw new Error(`${path} (No such file or directory)`);
 	});
 }

@@ -5,6 +5,9 @@
   "description": "JaamSim を TypeScript に移したもの（ウェブと Electron で動く、日本語のシミュレーター）",
   "license": "Apache-2.0",
   "type": "module",
+  "bin": {
+    "jsim": "bin/jsim.mjs"
+  },
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",

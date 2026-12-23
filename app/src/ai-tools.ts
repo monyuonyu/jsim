@@ -36,6 +36,7 @@ export class AiTools {
 	}
 
 	private object(name: unknown): Entity {
+		if (name === undefined || name === "") throw new Error("部品の名前が渡されていない");
 		const ent = typeof name === "string" ? this.ops.find(name) : null;
 		if (ent === null || !this.ops.visibleObjects().includes(ent as DisplayEntity))
 			throw new Error(`部品「${String(name)}」が無い。get_model で名前を確かめる`);
@@ -169,7 +170,7 @@ export class AiTools {
 			const [x, y] = this.ops.position(e);
 			const settings: Record<string, unknown> = {};
 			for (const p of def.props) {
-				if (p.kind === "time") settings[p.key] = this.ops.getTime(e, p.key);
+				if (p.kind === "time") { const s = this.ops.getTime(e, p.key); settings[p.key] = s.raw ?? s; }
 				else settings[p.key] = this.engine.getInputString(e, p.key);
 			}
 			return { name: e.getName(), type: def.id, x: round(x), y: round(y), rotation_deg: this.ops.rotation(e), settings };

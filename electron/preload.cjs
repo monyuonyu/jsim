@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("jsimHost", {
 	openModel: () => ipcRenderer.invoke("open-model"),
+	firstModel: () => ipcRenderer.invoke("first-model"),
 	saveModel: (path, text, as) => ipcRenderer.invoke("save-model", { path, text, as }),
 	relaunchSoftGL: () => ipcRenderer.invoke("relaunch-soft-gl"),
 	onCloseRequest: fn => ipcRenderer.on("app:close-request", () => { ipcRenderer.invoke("app:close-ack"); fn(); }),

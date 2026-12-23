@@ -5,7 +5,8 @@
 import ja from "./lang/ja.json";
 
 const dicts: Record<string, Record<string, string>> = { ja, en: {} };
-let lang = new URLSearchParams(location.search).get("lang") ?? localStorage.getItem("lang") ?? (navigator.language.startsWith("ja") ? "ja" : "en");
+const page = typeof document !== "undefined";   // コマンドから使う時は、頁が無い
+let lang = !page ? "ja" : new URLSearchParams(location.search).get("lang") ?? localStorage.getItem("lang") ?? (navigator.language.startsWith("ja") ? "ja" : "en");
 if (!(lang in dicts)) lang = "en";
 
 export function getLang(): string {

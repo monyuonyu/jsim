@@ -422,7 +422,7 @@ export class JaamSimModel implements EventTimeListener {
 			}
 			catch (e) {
 				this.recordError();
-				this.logMessage("Validation Error - %s: %s%n", String(each), ErrorException.messageOf(e));
+				this.logMessage(tr("Validation Error - %s: %s%n"), String(each), ErrorException.messageOf(e));
 			}
 		}
 
@@ -1520,7 +1520,7 @@ export class JaamSimModel implements EventTimeListener {
 	logWarning(fmt: string, ...args: unknown[]): void {
 		this.recordWarning();
 		const msg = jformat(tr(fmt), ...args);
-		this.logMessage("***WARNING*** %s%n", msg);
+		this.logMessage(tr("***WARNING*** %s%n"), msg);
 	}
 
 	/**
@@ -1532,7 +1532,7 @@ export class JaamSimModel implements EventTimeListener {
 	logError(fmt: string, ...args: unknown[]): void {
 		this.recordError();
 		const msg = jformat(tr(fmt), ...args);
-		this.logMessage("*** ERROR *** %s%n", msg);
+		this.logMessage(tr("*** ERROR *** %s%n"), msg);
 	}
 
 	/**
@@ -1544,7 +1544,7 @@ export class JaamSimModel implements EventTimeListener {
 	logInpError(fmt: string, ...args: unknown[]): void {
 		this.recordError();
 		const msg = jformat(tr(fmt), ...args);
-		this.logMessage("*** INPUT ERROR *** %s%n", msg);
+		this.logMessage(tr("*** INPUT ERROR *** %s%n"), msg);
 	}
 
 	/**

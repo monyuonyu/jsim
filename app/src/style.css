@@ -123,7 +123,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 .qp-row { display: grid; grid-template-columns: 110px 1fr auto; align-items: center; gap: 6px; margin: 4px 0; }
 .qp-row label { color: var(--muted); font-size: 12px; }
 .qp-row input, .qp-row select { width: 100%; font: inherit; padding: 2px 4px; border: 1px solid var(--border); border-radius: 2px; background: #fff; min-width: 0; }
-.qp-time .qp-row:first-child { grid-template-columns: 110px 1fr 76px; }
+.qp-time > .qp-row:first-child { grid-template-columns: 110px 1fr 76px; }
 .qp-params { padding-left: 12px; border-left: 2px solid #dde2e7; margin-left: 4px; }
 .qp-object { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid #dde2e7; }
 .qp-icon svg { width: 26px; height: 26px; }

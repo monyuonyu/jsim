@@ -146,13 +146,26 @@ export class QuickProps {
 			o.value = k;
 			kind.append(o);
 		}
-		kind.value = spec.kind;
+		if (spec.raw !== undefined) { const o = el("option", "", t("Expression")); o.value = "raw"; kind.prepend(o); }
+		kind.value = spec.raw !== undefined ? "raw" : spec.kind;
 		const unit = el("select");
 		for (const u of UNITS) { const o = el("option", "", unitLabel(u)); o.value = u; unit.append(o); }
 		unit.value = spec.unit;
+		unit.hidden = spec.raw !== undefined;
 		const params = el("div", "qp-params");
 		const draw = (s: TimeSpec) => {
 			params.innerHTML = "";
+			if (s.raw !== undefined) {
+				const i = el("input");
+				i.value = s.raw;
+				i.onchange = () => {
+					const old = s.raw;
+					s.raw = i.value.trim();
+					if (s.raw === "" || !this.commitTime(ent, p.key, s)) s.raw = i.value = old!;
+				};
+				params.append(row(t("Expression"), i));
+				return;
+			}
 			DISTS[s.kind].params.forEach((pd, i) => {
 				params.append(row(t(pd.label), numInput(() => s.params[i] ?? NaN, v => {
 					const old = s.params[i];
@@ -164,13 +177,17 @@ export class QuickProps {
 		};
 		kind.onchange = () => {
 			const k = kind.value as DistKind;
-			const mean = spec.params[0] ?? 10;
+			if (kind.value === "raw") return;
+			const mean = Number.isFinite(spec.params[0]) ? spec.params[0] : 10;
 			const guess: Record<DistKind, number[]> = {
 				const: [mean], exp: [mean], uniform: [mean * 0.5, mean * 1.5], tri: [mean * 0.5, mean, mean * 1.5],
 				normal: [mean, mean * 0.2], lognormal: [Math.log(Math.max(mean, 1e-9)), 0.5], gamma: [mean, 2], weibull: [mean, 2], erlang: [mean, 2],
 			};
 			spec.kind = k;
 			spec.params = guess[k];
+			spec.raw = undefined;
+			kind.querySelector("option[value=raw]")?.remove();
+			unit.hidden = false;
 			this.commitTime(ent, p.key, spec);
 			draw(spec);
 		};

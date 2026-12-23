@@ -18,6 +18,8 @@ export class Assets {
 
 	get(name: string): Shape3D | null { return this.shapes.get(name) ?? null; }
 
+	has(name: string): boolean { return this.texts.has(name); }
+
 	/** 形を足して、付けた名前を返す */
 	add(base: string, shape: Shape3D, text: string): string {
 		const b = base.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40) || "shape";

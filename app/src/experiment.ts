@@ -2,16 +2,11 @@
  * 「実験」のタブ。同じモデルを乱数を変えて何回も流し（反復）、平均と 95% の信頼区間を出す。
  * 1 つの設定を何通りかに変えて比べることもできる。裏の Web Worker に分けて流すので、画面は止まらない。
  */
-import type { Entity } from "../../src/jaamsim/internal.ts";
-import { SampleStatistics } from "../../src/jaamsim/Statistics/SampleStatistics.ts";
-import { DISTS, type ModelOps } from "./model.ts";
-import type { Metric, RunResult, Setting } from "./exp-core.ts";
+import type { ModelOps } from "./model.ts";
+import type { RunResult, Setting } from "./exp-core.ts";
+import { columnsOf, paramsOf, summary, type Column, type Param } from "./exp-plan.ts";
 import { runExperiment, type PoolRun } from "./exp-pool.ts";
 import { t } from "./i18n.ts";
-
-/** 変えられる設定（unit は値の後ろに付ける単位） */
-interface Param { id: string; label: string; ent: string; key: string; unit: string; now: string }
-interface Column extends Metric { label: string; digits: number; percent?: boolean }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 
@@ -55,38 +50,6 @@ export class Experiment {
 		if (this.results.length > 0 && !this.stale) { this.stale = true; if (this.visible) this.drawResults(); }
 	}
 
-	private params(): Param[] {
-		const list: Param[] = [];
-		for (const e of this.ops.visibleObjects()) {
-			const def = this.ops.defOf(e)!;
-			for (const p of def.props) {
-				const label = `${e.getName()}: ${t(p.label)}`;
-				if (p.kind === "time") {
-					const s = this.ops.getTime(e, p.key);
-					if (s.kind === "const") list.push({ id: `${e.getName()}.${p.key}`, label, ent: e.getName(), key: p.key, unit: s.unit, now: String(s.params[0]) });
-					else DISTS[s.kind].params.forEach((q, i) => list.push({
-						id: `${e.getName()}.${p.key}.${q.key}`, label: `${label} (${t(q.label)})`, ent: this.ops.helperName(e, p.key), key: q.key, unit: q.time ? s.unit : "", now: String(s.params[i]) }));
-				}
-				else if (p.kind === "int" || p.kind === "number")
-					list.push({ id: `${e.getName()}.${p.key}`, label, ent: e.getName(), key: p.key, unit: "", now: this.ops.engine.getInputString(e, p.key) });
-			}
-		}
-		return list;
-	}
-
-	private measured(): Column[] {
-		const c: Column[] = [];
-		const each = (id: string, f: (e: Entity, n: string) => void) => { for (const e of this.ops.visibleObjects()) if (this.ops.defOf(e)?.id === id) f(e, e.getName()); };
-		each("sink", (_e, ent) => c.push({ ent, output: "NumberAdded", perHour: true, label: t("{0}: items per hour", ent), digits: 1 }));
-		each("queue", (_e, ent) => c.push(
-			{ ent, output: "QueueLengthAverage", label: t("{0}: average content", ent), digits: 2 },
-			{ ent, output: "QueueLengthMaximum", label: t("{0}: maximum content", ent), digits: 1 },
-			{ ent, output: "AverageQueueTime", label: t("{0}: average staytime (s)", ent), digits: 1 }));
-		for (const id of ["processor", "entproc", "resource"])
-			each(id, (_e, ent) => c.push({ ent, output: "Utilisation", label: t("{0}: utilization (%)", ent), digits: 1, percent: true }));
-		return c;
-	}
-
 	private drawForm(): void {
 		const f = this.form, busy = this.pool !== null;
 		f.innerHTML = "";
@@ -101,7 +64,7 @@ export class Experiment {
 		num(t("Warm-up hours"), () => this.warmup, v => { this.warmup = v; }, 0);
 		num(t("Replications"), () => this.reps, v => { this.reps = Math.min(1000, Math.round(v)); }, 1);
 
-		const list = this.params();
+		const list = paramsOf(this.ops);
 		if (!list.some(p => p.ent + "|" + p.key === this.param)) { this.param = ""; this.values = ""; }
 		const w = el("label", "exp-field", t("Setting to compare")), sel = el("select");
 		sel.disabled = busy;
@@ -128,7 +91,7 @@ export class Experiment {
 		if (this.pool !== null) throw new Error("ほかの実験を流している");
 		const hours = Number(q.hours), warmup = q.warmup_hours === undefined ? 1 : Number(q.warmup_hours), reps = q.replications === undefined ? 10 : Math.round(Number(q.replications));
 		if (!(hours > 0 && hours <= 10000 && warmup >= 0 && warmup <= 10000 && reps >= 2 && reps <= 100)) throw new Error("hours は 0 より大きく 10000 以下、warmup_hours は 0〜10000、replications は 2〜100");
-		const list = this.params();
+		const list = paramsOf(this.ops);
 		let p: Param | undefined;
 		const vals = Array.isArray(q.values) ? q.values.map(Number) : [];
 		if (q.object !== undefined || q.property !== undefined) {
@@ -143,11 +106,11 @@ export class Experiment {
 		if (!(await this.start(list))) throw new Error("流せなかった");
 		const errors = [...new Set(this.results.filter(r => r.error !== null).map(r => `${this.names[r.scenario]}: ${r.error}`))];
 		return { finished_runs: this.results.length, ...(errors.length > 0 ? { errors } : {}), scenarios: this.names, unit_note: "mean ± 95% 信頼区間",
-			rows: this.columns.map((c, i) => ({ name: c.label, values: this.names.map((_n, s) => { const { mean, ci } = this.summary(this.valuesOf(s, i)); return `${mean.toFixed(c.digits + 1)} ± ${ci.toFixed(c.digits + 1)}`; }) })) };
+			rows: this.columns.map((c, i) => ({ name: c.label, values: this.names.map((_n, s) => { const { mean, ci } = summary(this.valuesOf(s, i)); return `${mean.toFixed(c.digits + 1)} ± ${ci.toFixed(c.digits + 1)}`; }) })) };
 	}
 
 	private async start(list: Param[]): Promise<boolean> {
-		const columns = this.measured();
+		const columns = columnsOf(this.ops);
 		if (columns.length === 0) { this.msg(t("Add a sink, a queue or a processor to measure.")); return false; }
 		let scenarios: Setting[][] = [[]], names = [t("Present model")];
 		const p = list.find(x => x.ent + "|" + x.key === this.param);
@@ -192,11 +155,6 @@ export class Experiment {
 		return this.results.filter(r => r.scenario === s && r.error === null).sort((a, b) => a.rep - b.rep)
 			.map(r => r.values[c] * (this.columns[c].percent ? 100 : 1)).filter(Number.isFinite);
 	}
-	private summary(vals: number[]): { mean: number; ci: number } {
-		const st = new SampleStatistics();
-		for (const v of vals) st.addValue(v);
-		return { mean: vals.length > 0 ? st.getMean() : NaN, ci: st.getConfidenceInterval95() };
-	}
 
 	private drawResults(): void {
 		const o = this.out;
@@ -217,7 +175,7 @@ export class Experiment {
 			const tr = el("tr", i === this.shown ? "on" : "");
 			tr.append(el("td", "", c.label));
 			this.names.forEach((_n, s) => {
-				const { mean, ci } = this.summary(this.valuesOf(s, i)), td = el("td", "num", Number.isFinite(mean) ? mean.toFixed(c.digits) : "-");
+				const { mean, ci } = summary(this.valuesOf(s, i)), td = el("td", "num", Number.isFinite(mean) ? mean.toFixed(c.digits) : "-");
 				if (Number.isFinite(ci)) td.append(el("span", "ci", ` ± ${ci.toFixed(c.digits)}`));
 				tr.append(td);
 			});
@@ -252,7 +210,7 @@ export class Experiment {
 			const x = L + step * (s + 0.5), spread = Math.min(step * 0.3, 46);
 			g.fillStyle = "rgba(31,111,178,.4)";
 			vals.forEach((v, i) => { g.beginPath(); g.arc(x + ((i * 0.618034) % 1 - 0.5) * 2 * spread, Y(v), 3, 0, 7); g.fill(); });
-			const { mean, ci } = this.summary(vals);
+			const { mean, ci } = summary(vals);
 			g.strokeStyle = "#c92a2a"; g.lineWidth = 2;
 			g.beginPath(); g.moveTo(x - spread, Y(mean)); g.lineTo(x + spread, Y(mean)); g.stroke();
 			if (Number.isFinite(ci)) { g.beginPath(); g.moveTo(x, Y(mean - ci)); g.lineTo(x, Y(mean + ci)); for (const d of [-ci, ci]) { g.moveTo(x - 6, Y(mean + d)); g.lineTo(x + 6, Y(mean + d)); } g.stroke(); }

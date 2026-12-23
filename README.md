@@ -33,6 +33,18 @@ node --import tsx tools/run-model.ts test/models/m1.cfg   # モデル（.cfg）�
 JaamSim の `.cfg` ファイルがそのまま読める。部品の定義（`autoload.cfg` など）とアイコンは `resources/` に同梱している
 （別の場所のものを使うときは、環境変数 `JAAMSIM_RES` でそのフォルダを指す）。
 
+## コマンドで使う
+
+画面を開かずに、作る・直す・調べる・流す・比べる・絵にする（21 の命令。`docs/CLI.md`）。
+
+```sh
+npm link
+jsim new 行.cfg --sample basic
+jsim why 行.cfg          # どこが詰まるか・なぜか・どう直すか
+jsim exp 行.cfg --vary プロセッサ1.ServiceTime.Mode=8,10,12
+jsim render 行.cfg       # 3D の絵を撮る
+```
+
 ## 作り方の約束
 
 `docs/PORTING.md` にまとめた（Java の 1 ファイル → TypeScript の 1 ファイル、名前は Java と同じ、
