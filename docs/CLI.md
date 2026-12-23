@@ -11,6 +11,17 @@ jsim run --help     # 命令ごとの詳しい説明
 
 元のファイルが新しくなっていれば、次に呼んだ時に自分で組み立て直す。
 
+入れたアプリからも使える（Node.js もブラウザも要らない）。
+
+```sh
+# Linux: AppImage に、そのまま命令を付ける
+./jsim-*.AppImage run 行.cfg
+# Windows: 入れた場所の bin\jsim（下は、ふつうに入れた時の場所）
+"%LOCALAPPDATA%\Programs\jsim\bin\jsim" run 行.cfg
+```
+
+絵（`render`・`report`）は、入れたアプリではアプリ自身が、窓を出さずに描く。画面や GPU の無いサーバーでもよい（GPU があれば使う。`JSIM_SOFT_GL=1` で使わない）。
+
 ## 行を 1 本作って、詰まりを直す
 
 ```sh
@@ -53,4 +64,4 @@ jsim open  行.cfg                       # 画面で開く
 | 3 | 流している途中の誤り |
 | 4 | ファイルの読み書き |
 
-試験は `test/cli.test.ts`（別のプロセスとして動かして確かめる）。
+試験は `test/cli.test.ts`（別のプロセスとして動かして確かめる）と、`tools/package-test.mjs`（組み立てたアプリを、入れた人と同じ呼び方で）。

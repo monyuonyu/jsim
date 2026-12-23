@@ -45,6 +45,15 @@ jsim exp 行.cfg --vary プロセッサ1.ServiceTime.Mode=8,10,12
 jsim render 行.cfg       # 3D の絵を撮る
 ```
 
+入れたアプリからも使える（Node.js もブラウザも要らない）。
+
+```sh
+# Linux: AppImage に、そのまま命令を付ける
+./jsim-*.AppImage run 行.cfg
+# Windows: 入れた場所の bin\jsim（下は、ふつうに入れた時の場所）
+"%LOCALAPPDATA%\Programs\jsim\bin\jsim" run 行.cfg
+```
+
 ## 作り方の約束
 
 `docs/PORTING.md` にまとめた（Java の 1 ファイル → TypeScript の 1 ファイル、名前は Java と同じ、
