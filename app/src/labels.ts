@@ -34,6 +34,25 @@ export class Label {
 		if (this.at !== text) this.el.style.transform = this.at = text;
 	}
 
+	/** 絵（2D の画面）に描き写す。ox・oy は、画面の左上の点 */
+	draw(g: CanvasRenderingContext2D, ox: number, oy: number): void {
+		if (!this.visible) return;
+		for (const [el, node] of [[this.el, this.title], [this.badge, this.badge.firstChild]] as const) {
+			if (node === null || node.textContent === "") continue;
+			const r = el.getBoundingClientRect(), s = getComputedStyle(el), range = document.createRange();
+			range.selectNodeContents(node);
+			const text = range.getBoundingClientRect();
+			g.fillStyle = s.backgroundColor;
+			g.beginPath();
+			g.roundRect(r.left - ox, r.top - oy, r.width, r.height, Math.min(parseFloat(s.borderTopLeftRadius) || 0, r.height / 2));
+			g.fill();
+			g.fillStyle = s.color;
+			g.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+			g.textBaseline = "middle";
+			g.fillText(node.textContent!, text.left - ox, (text.top + text.bottom) / 2 - oy);
+		}
+	}
+
 	remove(): void { this.el.remove(); }
 }
 

@@ -20,8 +20,8 @@ import { experiment, serve, type Table } from "./exp.ts";
 import { importShape } from "./import3d.ts";
 import { blank, FileError, ModelError, open, part, readFile, save, write, type Model } from "./model.ts";
 import { render, VIEWS } from "./render.ts";
-import { reportHtml } from "./report.ts";
-import { cells, flowOrder, HEAD, perHour, results, run, RunError, span, STATES, timeline, why, type Row } from "./run.ts";
+import { reportHtml } from "../app/src/report/html.ts";
+import { cells, flowOrder, HEAD, perHour, results, run, RunError, span, stateName, timeline, why, type Row } from "./run.ts";
 import { Args, csv, hint, num, table, UsageError, type OptKind } from "./text.ts";
 import { assign, assignment, shown } from "./value.ts";
 
@@ -85,7 +85,7 @@ function connect(m: Model, from: string, to: string): string {
 function showRows(rows: Row[]): void {
 	say(table(HEAD, rows.map(r => cells(r, label(r.type)))));
 	const st = rows.filter(r => Object.keys(r.states).length > 0);
-	if (st.length > 0) say("\n" + table(["部品", "時間の内訳"], st.map(r => [r.name, Object.entries(r.states).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${STATES[k] ?? k} ${(v * 100).toFixed(1)}%`).join("  ")])));
+	if (st.length > 0) say("\n" + table(["部品", "時間の内訳"], st.map(r => [r.name, Object.entries(r.states).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${stateName(k)} ${(v * 100).toFixed(1)}%`).join("  ")])));
 }
 function showExperiment(x: Table): void {
 	const one = (mean: number, ci: number, d: number, plus = false) => (Number.isFinite(mean) ? `${plus && mean >= 0 ? "+" : ""}${mean.toFixed(d)} ± ${Number.isFinite(ci) ? ci.toFixed(d) : "?"}` : "-");

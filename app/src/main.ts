@@ -10,6 +10,7 @@ import { Dashboard } from "./dashboard.ts";
 import { Experiment } from "./experiment.ts";
 import { History } from "./history.ts";
 import { AiTools } from "./ai-tools.ts";
+import { orderReport } from "./report/make.ts";
 import { ACCEPT, canImport, importDialog } from "./cad/import-ui.ts";
 import { AI_ICON, AiChat, type Suggest } from "./ai-chat.ts";
 import { CATALOG, categoryLabel, type Category } from "./catalog.ts";
@@ -32,7 +33,7 @@ catch (ex) {
 }
 const props = new QuickProps($("props"), ops, toast);
 props.onStopTime = () => { syncStopTime(); updateButtons(); };
-const dash = new Dashboard($("dashboard"), ops);
+const dash = new Dashboard($("dash-body"), ops);
 const experiment = new Experiment($("experiment"), ops, () => engine.saveText(), toast);
 const history = new History(engine, kept => {
 	document.querySelector(".prop-window")?.remove();
@@ -189,6 +190,8 @@ function buildMenus(): void {
 			{ label: t("Run"), key: "Space", run },
 			{ label: t("Stop"), run: () => engine.stop() },
 			{ label: t("Step"), run: () => engine.step() },
+			"-",
+			{ label: t("Make Report"), run: () => { showTab("dash"); if (stopReport === null) void report(); } },
 		]],
 		[t("Help"), [
 			{ label: t("How to Use"), run: () => toast(t("Drag objects from the Library into the model. Hold A and drag from one object to another to connect them.")) },
@@ -379,6 +382,7 @@ interface Host {
 	openModel(): Promise<{ path: string; name: string; text: string } | null>;
 	firstModel?(): Promise<{ path: string; name: string; text: string } | null>;
 	saveModel(path: string | null, text: string, as: boolean): Promise<{ path: string; name: string } | null>;
+	saveReport?(name: string, html: string): Promise<boolean>;
 	onCloseRequest?(fn: () => void): void;
 	confirmClose?(message: string, buttons: string[]): Promise<number>;
 	ask?(message: string, buttons: string[]): Promise<number>;
@@ -461,13 +465,20 @@ async function saveModel(as: boolean): Promise<boolean> {
 		if (!n) return false;
 		name = n.endsWith(".cfg") ? n : n + ".cfg";
 	}
-	const text = fullText();
-	// claude.ai のアーティファクトの中では、そこの窓口で保存する
+	// .cfg は、アーティファクトからは渡せないので .txt を付ける。開く時は、そのまま読める
+	if (!(await download(name, fullText(), "text/plain", name.replace(/\.cfg$/, "") + ".cfg.txt"))) return false;
+	fileName = name;
+	history.markSaved();
+	updateButtons();
+	return true;
+}
+
+/** ブラウザの保存の窓口に渡す。artifactName は、claude.ai のアーティファクトの中で保存する時の名前 */
+async function download(name: string, text: string, type: string, artifactName = name): Promise<boolean> {
 	const claude = (window as unknown as { claude?: { use(n: string): Promise<{ save(f: { filename: string; data: Blob }): Promise<unknown> } | null> } }).claude;
-	const blob = new Blob([text], { type: "text/plain" }), dl = claude === undefined ? null : await claude.use("downloads").catch(() => null);
+	const blob = new Blob([text], { type }), dl = claude === undefined ? null : await claude.use("downloads").catch(() => null);
 	if (dl !== null) {
-		// .cfg は渡せない所なので .txt を付ける。開く時は、そのまま読める
-		try { await dl.save({ filename: name.replace(/\.cfg$/, "") + ".cfg.txt", data: blob }); }
+		try { await dl.save({ filename: artifactName, data: blob }); }
 		catch { toast(t("The file was not saved.")); return false; }
 	}
 	else {
@@ -479,10 +490,34 @@ async function saveModel(as: boolean): Promise<boolean> {
 		a.remove();
 		setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 	}
-	fileName = name;
-	history.markSaved();
-	updateButtons();
 	return true;
+}
+
+// ---- 報告書 ----
+let stopReport: (() => void) | null = null;
+const reportBtn = $("report-btn");
+function showReport(done: number | null): void {
+	reportBtn.textContent = done === null ? t("Make Report") : t("Making the report… {0}%", Math.floor(done * 100));
+	$("report-note").textContent = done === null ? t("A page with the output, the bottleneck and what to do about it, ready to hand over") : t("Stop making the report");
+}
+showReport(null);
+reportBtn.onclick = () => { if (stopReport === null) void report(); else stopReport(); };
+
+/** 今のモデルを始めから終わりまで裏で流し、1 枚の HTML にまとめて保存する */
+async function report(): Promise<void> {
+	if (ops.visibleObjects().length === 0) { toast(t("Place objects first, then make the report.")); return; }
+	const title = (fileName ?? t("model")).replace(/\.cfg$/i, "");
+	const job = orderReport({ text: fullText(), title, picture: view.picture(), hours: engine.stopTime === null ? null : engine.stopTime / 3600 }, showReport);
+	stopReport = job.stop;
+	showReport(0);
+	try {
+		const made = await job.result;
+		if (made === null) return;
+		const name = t("{0} – report", title) + ".html", saved = host?.saveReport ? await host.saveReport(name, made.html) : await download(name, made.html, "text/html");
+		if (saved) toast(t("The report is saved ({0} simulated).", t("{0} hours", +made.hours.toFixed(2))));
+	}
+	catch (ex) { toast(t("The report could not be made: {0}", ex instanceof Error ? ex.message : String(ex))); }
+	finally { stopReport = null; showReport(null); }
 }
 
 /** 見本を開く */

@@ -1,5 +1,5 @@
 // Electron の入口: 画面（dist/app）を窓に出し、ファイルの開く・保存をつなぐ
-const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, shell } = require("electron");
 const { pathToFileURL } = require("node:url");
 const { setupAi } = require("./ai.cjs");
 const { jobFile, renderJob } = require("./render.cjs");
@@ -131,6 +131,15 @@ ipcMain.handle("save-model", async (_ev, { path: p, text, as }) => {
 	}
 	fs.writeFileSync(target, text, "utf8");
 	return { path: target, name: path.basename(target) };
+});
+
+/** 報告書を保存して、いつものブラウザで開いて見せる */
+ipcMain.handle("save-report", async (_ev, { name, html }) => {
+	const r = await dialog.showSaveDialog(win, { defaultPath: name, filters: [{ name: "HTML", extensions: ["html"] }] });
+	if (r.canceled || !r.filePath) return false;
+	fs.writeFileSync(r.filePath, html, "utf8");
+	void shell.openPath(r.filePath);
+	return true;
 });
 
 app.whenReady().then(() => {

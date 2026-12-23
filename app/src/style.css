@@ -76,7 +76,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 .imp-info { font-size: 13px; line-height: 1.6; } .imp-opts { display: flex; gap: 14px; margin-bottom: 12px; }
 .ai-buttons { display: flex; gap: 6px; align-items: center; }
 .ai-buttons button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 3px; background: #fff; cursor: pointer; }
-.ai-buttons button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-primary, .ai-buttons button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .ai-buttons button:disabled { opacity: .45; cursor: default; }
 .ai-spacer { flex: 1; }
 .ai-modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.3); display: flex; align-items: center; justify-content: center; z-index: 120; }
@@ -144,6 +144,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 .tab.active { background: #fff; }
 #dashboard { flex: 1; overflow: auto; background: #f3f5f7; display: none; }
 #dashboard.show { display: block; }
+.dash-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 12px 0; color: var(--muted); }
+.dash-head button { min-width: 190px; font: inherit; padding: 7px 14px; border: 1px solid; border-radius: 6px; cursor: pointer; }
 .dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 12px; }
 .dash-card { background: #fff; border: 1px solid var(--border); border-radius: 4px; }
 .dash-title { padding: 6px 10px; font-weight: 600; border-bottom: 1px solid #e3e8ed; background: #fafbfc; }

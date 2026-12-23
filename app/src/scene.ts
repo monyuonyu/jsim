@@ -422,6 +422,35 @@ export class ModelView {
 		this.placeLabels(cam);
 	}
 
+	/** 斜め上から全体を写した絵（data: の文字列）。名札も入れる。見ている所や、選んだ物は変えない */
+	picture(width = 1600, height = 900): string {
+		const { theta, phi, radius, target, walker, slow } = this, chosen = [...this.selection], css = this.host.style.cssText;
+		// ほかのタブを見ている間も描けるよう、見えない所に広げる。終わりまで一息に進むので、画面には映らない
+		this.host.style.cssText = `display: block; position: fixed; left: -20000px; top: 0; width: ${width}px; height: ${height}px`;
+		this.walker = null;
+		this.selection.clear();
+		try {
+			[this.theta, this.phi] = [0.6, 0.95];
+			this.fit();
+			this.drawn = [];
+			// 影や灯りは、続けて描くほどきれいになる
+			for (let i = 0, t0 = performance.now(); i < 3 || (i < SETTLE && performance.now() - t0 < 800); i++) this.render();
+			const out = document.createElement("canvas"), box = this.host.getBoundingClientRect();
+			[out.width, out.height] = [width, height];
+			const g = out.getContext("2d")!;
+			g.drawImage(this.canvas, 0, 0, width, height);
+			for (const v of this.visuals.values()) v.label.draw(g, box.left, box.top);
+			return out.toDataURL("image/jpeg", 0.9);
+		}
+		finally {
+			this.host.style.cssText = css;
+			[this.theta, this.phi, this.radius, this.target, this.walker, this.slow] = [theta, phi, radius, target, walker, slow];
+			for (const e of chosen) this.selection.add(e);
+			this.drawn = [];
+			this.lastFrame = performance.now();
+		}
+	}
+
 	private setQuality(level: number): void {
 		this.level = level;
 		this.slow = 0;
