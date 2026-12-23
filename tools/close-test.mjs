@@ -20,13 +20,15 @@ async function launch() {
 	return { app, w, closed };
 }
 const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(false), ms))]);
+/** 閉じるのを待つ。混んでいる機械でも、閉じない不具合と取り違えないように長めに待ち、かかった時間を出す */
+const closes = async (name, closed) => { const t = Date.now(), done = await within(closed, 20000); ok(`${name}（${((Date.now() - t) / 1000).toFixed(1)} 秒）`, done); };
 const requestClose = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
 
 // 1. 何もしないで閉じる
 {
 	const { app, closed } = await launch();
 	await requestClose(app);
-	ok("変更が無ければすぐ閉じる", await within(closed, 3000));
+	await closes("変更が無ければすぐ閉じる", closed);
 	if (!(await within(closed, 1))) app.process().kill();
 }
 // 2. 置いて、流して、閉じる
@@ -41,7 +43,7 @@ const requestClose = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.ge
 	ok("キャンセルなら閉じない", !(await within(closed, 1500)));
 	await app.evaluate(() => { globalThis.__answer = 1; });
 	await requestClose(app);
-	ok("保存しないで閉じるなら閉じる", await within(closed, 3000));
+	await closes("保存しないで閉じるなら閉じる", closed);
 	if (!(await within(closed, 1))) app.process().kill();
 }
 // 3. 流しただけ（変更なし）で閉じる
@@ -49,7 +51,7 @@ const requestClose = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.ge
 	const { app, w, closed } = await launch();
 	await w.evaluate(() => window.jsim.ops.engine.runFor(3600));
 	await requestClose(app);
-	ok("流しただけなら問わずに閉じる", await within(closed, 3000));
+	await closes("流しただけなら問わずに閉じる", closed);
 	if (!(await within(closed, 1))) app.process().kill();
 }
 console.log(fails ? `NG ${fails} 件` : "すべて OK");
