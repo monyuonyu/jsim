@@ -1168,6 +1168,7 @@ export class JaamSimModel implements EventTimeListener {
 		newNode.next = this.entityList;
 		oldLast.next = newNode;
 		this.entityList.prev = newNode;
+		this.fixedLists.clear();
 		this.validateEntList();
 	}
 
@@ -1193,6 +1194,7 @@ export class JaamSimModel implements EventTimeListener {
 				newNode.prev = curNode;
 				curNode.next = newNode;
 				newNode.next.prev = newNode;
+				this.fixedLists.clear();
 				this.validateEntList();
 				return;
 			}
@@ -1214,6 +1216,7 @@ export class JaamSimModel implements EventTimeListener {
 
 		listNode.next.prev = listNode.prev;
 		listNode.prev.next = listNode.next;
+		this.fixedLists.clear();
 
 		// Note, leaving the nodes next and prev pointers intact so that any outstanding iterators
 		// can finish traversing the list
@@ -1250,6 +1253,20 @@ export class JaamSimModel implements EventTimeListener {
 		if (iface !== undefined)
 			return new ClonesOfIterableInterface<T>(this, proto, iface);
 		return new ClonesOfIterable<T>(this, proto);
+	}
+
+	/** getFixedList の答え。部品が増えるか減るまで使い回す */
+	private readonly fixedLists = new Map<(o: unknown) => boolean, readonly Entity[]>();
+	/**
+	 * iface に当たる部品の一覧（getClonesOfIterator(Entity, iface) と同じ順）。
+	 * 「全部の部品が、それぞれ全部の部品を調べる」所で使う（Java には無い）。
+	 * 途中で増えた部品は入らないので、回している間に部品を作る所では使わない。iface は毎回同じ関数を渡す
+	 */
+	getFixedList(iface: (o: unknown) => boolean): readonly Entity[] {
+		let list = this.fixedLists.get(iface);
+		if (list === undefined)
+			this.fixedLists.set(iface, (list = [...this.getClonesOfIterator(Entity, iface)]));
+		return list;
 	}
 
 	// Note, these methods should only be called by EntityIterator and some unit tests

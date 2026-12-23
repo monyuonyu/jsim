@@ -10,6 +10,7 @@ import { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
 import { buildCad, buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
 import type { ModelOps } from "./model.ts";
 import { clsName } from "./model.ts";
+import { FloorMap, Label } from "./labels.ts";
 import { getOutputDef } from "../../src/jaamsim/input/OutputRegistry.ts";
 
 function out(ent: Entity, name: string, simTime: number): unknown {
@@ -22,22 +23,13 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 interface Visual {
 	shape: Shape;
-	thing: DrawItem["e"];
+	thing: DrawItem["e"] & { rev: number };  // 部品を書き換えたら rev を進める
 	p: Vec3;
 	rz: number;
 	size: Vec3;
-	label: HTMLElement;
+	label: Label;
+	body: Body | null;   // 指す・ぶつかる判定の形
 	key: string;         // 形を作り直すかの目安（大きさ・点）
-}
-/** 床の点が、部品の上（まわり 0.15 m も含む）にあるか */
-function covers(v: Visual, x: number, y: number): boolean {
-	const c = Math.cos(v.rz), s = Math.sin(v.rz), dx = x - v.p[0], dy = y - v.p[1];
-	return Math.abs(dx * c + dy * s) < v.size[0] / 2 + 0.15 && Math.abs(dy * c - dx * s) < v.size[1] / 2 + 0.15;
-}
-/** 名札の後ろに、中にある品物の数を出す（0 なら出さない） */
-function setCount(label: HTMLElement, n: number): void {
-	const badge = label.querySelector("b"), text = n > 0 ? String(n) : "";
-	if (badge !== null && badge.textContent !== text) badge.textContent = text;
 }
 interface Item { thing: DrawItem["e"]; p: Vec3; rz: number; key: string }
 
@@ -45,6 +37,8 @@ const STATE_COLORS: Record<string, string> = {
 	Idle: "#e0c000", Working: "#2fbf4a", Blocked: "#d04040", Stopped: "#d04040",
 	Setup: "#3b82f6", Maintenance: "#f08c00", Breakdown: "#d04040",
 };
+/** 部品の見える大きさがこの画素より小さければ、名札を出さない */
+const TINY = 16;
 const FOV = 40 * Math.PI / 180;
 
 /**
@@ -64,27 +58,28 @@ const SETTLE = 40;
 /** 建物。毎コマ同じ物として渡す（別の物として渡すと、何も変わっていなくても描き直すことになる） */
 function hallItems(...at: Parameters<typeof buildHall>): Record<"floor" | "shell", DrawItem> {
 	const { floor, shell } = buildHall(...at);
-	return { floor: { e: { id: 1, parts: floor }, p: [0, 0, 0], q: ID }, shell: { e: { id: 1, parts: shell }, p: [0, 0, 0], q: ID } };
+	return { floor: { e: { id: 1, parts: floor, rev: 0 }, p: [0, 0, 0], q: ID }, shell: { e: { id: 1, parts: shell, rev: 0 }, p: [0, 0, 0], q: ID } };
 }
 
 export class ModelView {
 	readonly canvas = document.createElement("canvas");
 	readonly renderer: Renderer;
 	private readonly labels = document.createElement("div");
-	private labelLayout = "";
-	private readonly labelOnTop = new Set<Visual>();
+	private crowd: { turn: number; floor: FloorMap } | null = null;  // 名札の置き場所を決めた時の、見る向きと床の埋まり方
 	private target: Vec3 = [0, 0, 0];
 	private radius = 22;
 	private theta = 0;              // 横の角度（0 = 手前（-y）から見る）
 	private phi = 0.9;              // 真上からの角度
 	private visuals = new Map<Entity, Visual>();
 	private items = new Map<Entity, Item>();
+	private stale = true;            // モデルが変わって、画面の物をまだ合わせていない
+	private links: { a: Entity; b: Entity; items: DrawItem[] }[] | null = null;
 	private linkItems: DrawItem[] = [];
 	private rubber: DrawItem[] = [];
 	private hall = hallItems(-12, -8, 12, 8);
 	private hallKey = "";
 	private world = new Physics(0);
-	private walls = new Physics(0);  // 歩く時にぶつかる物
+	private walls: Physics | null = null;
 	private readonly owner = new Map<Body, Entity>();
 	selection = new Set<Entity>();
 	private keys = new Set<string>();
@@ -188,9 +183,19 @@ export class ModelView {
 		return id === "conveyor" || id === "delay";
 	}
 
-	/** 部品とつなぎを作り直す（モデルが変わった時） */
-	rebuild(): void {
-		const alive = new Set<Entity>();
+	/** モデルが変わった。画面の物は、次に要る時（描く・指す）に 1 回だけ合わせる。placedOnly ならつなぎの組は前のまま */
+	rebuild(placedOnly = false): void {
+		this.stale = true;
+		if (!placedOnly) this.links = null;
+		for (const ent of this.selection) if (ent.isDead()) this.selection.delete(ent);
+	}
+
+	/** 変わった部品だけを直す */
+	private refresh(): void {
+		if (!this.stale) return;
+		this.stale = false;
+		const alive = new Set<Entity>(), moved = new Set<Entity>(), gone: Body[] = [];
+		let shapes = false;
 		for (const ent of this.ops.visibleObjects()) {
 			alive.add(ent);
 			const def = this.ops.defOf(ent)!;
@@ -199,57 +204,94 @@ export class ModelView {
 			const p0 = ent.getPosition();
 			const local = pts.map(p => [p[0] - p0.x, p[1] - p0.y] as [number, number]);
 			const cad = pts.length < 2 ? this.ops.shapeOf(ent) : null;
-			const key = `${def.id}|${size.x},${size.y},${size.z}|${JSON.stringify(local)}|${cad === null ? "" : this.ops.shapeName(ent)}`;
+			const key = `${def.id}|${size.x},${size.y},${size.z}|${local.join()}|${cad === null ? "" : this.ops.shapeName(ent)}`;
 			let v = this.visuals.get(ent);
 			if (v === undefined || v.key !== key) {
 				const shape = cad !== null ? buildCad(cad, size.x, size.y, size.z, ["processor", "entproc", "combine", "pack", "unpack", "assemble"].includes(def.id)) : pts.length < 2 ? buildShape(def.id, size.x, size.y, size.z, def.color)
 					: def.id === "conveyor" ? buildConveyor(local, size.y, size.z) : buildPath(local);
-				const label = v?.label ?? document.createElement("div");
-				label.className = "obj-label";
-				if (v === undefined) this.labels.appendChild(label);
-				v = { shape, thing: { id: v?.thing.id ?? this.nextId++, parts: shape.parts }, p: [0, 0, 0], rz: 0, size: [size.x, size.y, size.z], label, key };
+				if (v?.body) gone.push(v.body);
+				v = { shape, thing: { id: v?.thing.id ?? this.nextId++, parts: shape.parts, rev: 0 }, p: [NaN, 0, 0], rz: 0, size: [size.x, size.y, size.z], label: v?.label ?? new Label(this.labels), body: null, key };
 				this.visuals.set(ent, v);
+				shapes = true;
 			}
-			v.label.textContent = ent.getName();
-			v.label.append(document.createElement("b"));
+			v.label.name(ent.getName());
+			const rz = pts.length >= 2 ? 0 : ent.getOrientation().z;  // コンベヤは点がもう回っている
+			if (v.p[0] === p0.x && v.p[1] === p0.y && v.rz === rz) continue;
+			moved.add(ent);
 			v.p = [p0.x, p0.y, 0];
-			v.rz = pts.length >= 2 ? 0 : ent.getOrientation().z;  // コンベヤは点がもう回っている
+			v.rz = rz;
+			if (v.body !== null) gone.push(v.body);
+			v.body = makeBody({ name: ent.getName(), p: v.p, r: [0, 0, rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
 		}
 		for (const [ent, v] of this.visuals) {
-			if (!alive.has(ent)) {
-				v.label.remove();
-				this.visuals.delete(ent);
-				this.selection.delete(ent);
-			}
+			if (alive.has(ent)) continue;
+			v.label.remove();
+			if (v.body !== null) gone.push(v.body);
+			this.visuals.delete(ent);
+			this.selection.delete(ent);
+			shapes = true;
 		}
-		this.renderer.freeMeshes(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => p.mesh ?? []))));
-		// 指す・ぶつかる判定の世界と、建物の広さ
-		this.world = new Physics(0);
-		this.walls = new Physics(0);
-		this.owner.clear();
+		if (shapes) this.renderer.freeMeshes(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => p.mesh ?? []))));
+		if (moved.size > 0 || gone.length > 0) {
+			this.updateBodies(moved, gone);
+			this.updateHall();
+			this.crowd = null;
+			this.walls = null;
+		}
+		this.updateLinks(moved);
+	}
+
+	/** 指す判定の世界を、動いた部品の分だけ直す */
+	private updateBodies(moved: Set<Entity>, gone: Body[]): void {
+		const all = gone.length > 50;    // 1 つずつ外すより、作り直した方が速い
+		if (all) { this.world = new Physics(0); this.owner.clear(); }
+		else for (const b of gone) { this.world.remove(b); this.owner.delete(b); }
+		for (const ent of all ? this.visuals.keys() : moved) {
+			const body = this.visuals.get(ent)!.body;
+			if (body === null) continue;
+			this.world.add(body);
+			this.owner.set(body, ent);
+		}
+	}
+
+	/** 建物の広さを、部品がみな入るように合わせる */
+	private updateHall(): void {
 		let x0 = -9, x1 = 9, y0 = -5, y1 = 5;
-		for (const [ent, v] of this.visuals) {
-			const b = makeBody({ name: ent.getName(), p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
+		for (const { body: b } of this.visuals.values()) {
 			if (b === null) continue;
-			this.world.add(b);
-			this.owner.set(b, ent);
-			// 大きな CAD の形（建屋・ラインの全体など）は、箱でふさがずに中を歩けるようにする
-			if (this.ops.defOf(ent)?.id !== "shape" || Math.min(v.size[0], v.size[1]) < 3) {
-				const w = makeBody({ name: ent.getName(), p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
-				if (w !== null) this.walls.add(w);
-			}
 			x0 = Math.min(x0, b.lo[0]); x1 = Math.max(x1, b.hi[0]); y0 = Math.min(y0, b.lo[1]); y1 = Math.max(y1, b.hi[1]);
 		}
 		const g = (v: number, up: boolean) => (up ? Math.ceil(v / 2) : Math.floor(v / 2)) * 2 + (up ? 4 : -4);
 		const r = [g(x0, false), g(y0, false), g(x1, true), g(y1, true)] as const;
 		if (r.join() !== this.hallKey) { this.hallKey = r.join(); this.hall = hallItems(...r); this.bounds = [...r]; }
-		this.linkItems = this.ops.links().flatMap(([a, b]) => {
-			const pa = this.portPos(a, true, this.portPos(b, false)), pb = this.portPos(b, false, pa);
-			// くっついている部品どうしは、短い矢印だけにする
-			const d = [pb[0] - pa[0], pb[1] - pa[1]], l = Math.hypot(...d);
-			if (l < 0.5) { const u = l > 0.05 ? [d[0] / l, d[1] / l] : [1, 0], m = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2]; return this.line([m[0] - u[0] * 0.25, m[1] - u[1] * 0.25, pa[2]], [m[0] + u[0] * 0.25, m[1] + u[1] * 0.25, pa[2]], "#20262c", true); }
-			return this.line(pa, pb, "#20262c", true);
-		});
+	}
+
+	/** つなぎの線。組が前のままなら、端の動いた線だけを引き直す */
+	private updateLinks(moved: Set<Entity>): void {
+		const fresh = this.links === null;
+		this.links ??= this.ops.links().map(([a, b]) => ({ a, b, items: [] }));
+		for (const l of this.links) if (fresh || moved.has(l.a) || moved.has(l.b)) l.items = this.linkLine(l.a, l.b);
+		if (fresh || moved.size > 0) this.linkItems = this.links.flatMap(l => l.items);
+	}
+
+	private linkLine(a: Entity, b: Entity): DrawItem[] {
+		const pa = this.portPos(a, true, this.portPos(b, false)), pb = this.portPos(b, false, pa);
+		// くっついている部品どうしは、短い矢印だけにする
+		const d = [pb[0] - pa[0], pb[1] - pa[1]], l = Math.hypot(...d);
+		if (l >= 0.5) return this.line(pa, pb, "#20262c", true);
+		const u = l > 0.05 ? [d[0] / l, d[1] / l] : [1, 0], m = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2];
+		return this.line([m[0] - u[0] * 0.25, m[1] - u[1] * 0.25, pa[2]], [m[0] + u[0] * 0.25, m[1] + u[1] * 0.25, pa[2]], "#20262c", true);
+	}
+
+	/** 歩く時にぶつかる物（歩き出してから作る） */
+	private obstacles(): Physics {
+		if (this.walls !== null) return this.walls;
+		this.walls = new Physics(0);
+		for (const [ent, v] of this.visuals) {
+			// 大きな CAD の形（建屋・ラインの全体など）は、箱でふさがずに中を歩けるようにする
+			if (v.body !== null && (this.ops.defOf(ent)?.id !== "shape" || Math.min(v.size[0], v.size[1]) < 3)) this.walls.add(v.body);
+		}
+		return this.walls;
 	}
 	private bounds: [number, number, number, number] = [-12, -8, 12, 8];
 
@@ -263,7 +305,7 @@ export class ModelView {
 			parts.push({ k: "cone", s: [0.2, 0.2, 0.3], at: [l / 2 - 0.15, 0, 0], r: [0, 90, 0], c, m: "plain", ns: true });
 			parts.push({ k: "ball", s: [0.13, 0.13, 0.13], at: [-l / 2, 0, 0], c: "#d03030", m: "plain", ns: true });
 		}
-		return [{ e: { parts }, p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], q }];
+		return [{ e: { parts, rev: 0 }, p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], q }];
 	}
 
 	/** つなぎの端の位置（送る側は右の端、受ける側は左の端）。相手 to があれば、広い台では相手の正面に寄せる */
@@ -288,6 +330,7 @@ export class ModelView {
 
 	/** 描くたびに: 品物の位置と、作業台のランプの色 */
 	syncDynamic(simTime: number, running: boolean): void {
+		this.refresh();
 		const active = this.ops.engine.state !== "idle";
 		const ents = this.ops.engine.displayEntities();
 		for (const e of ents) {
@@ -303,7 +346,7 @@ export class ModelView {
 				let m = this.items.get(e);
 				if (m === undefined || m.key !== key) {
 					const id = this.nextId++;
-					m = { thing: { id, parts: buildItem(s.x, s.y, s.z, id) }, p: [0, 0, 0], rz: 0, key };
+					m = { thing: { id, parts: buildItem(s.x, s.y, s.z, id), rev: 0 }, p: [0, 0, 0], rz: 0, key };
 					this.items.set(e, m);
 				}
 				// 位置合わせ（Alignment）の点が Position にある。形は箱の中心が原点なので直す
@@ -330,7 +373,7 @@ export class ModelView {
 					m.p = [v.p[0] + lx * c - ly * s, v.p[1] + lx * s + ly * c, v.shape.top + h / 2 + Math.floor(i / (cols * rows)) * h];
 					m.rz = v.rz;
 				});
-				setCount(v.label, list.length);
+				v.label.count(list.length);
 			}
 			else if (active && id !== "conveyor" && id !== "delay" && id !== "sink") {
 				// 処理中の品物（出力 obj）は、部品の上に載せる（JaamSim のモデルは処理の位置が床の高さのことが多い）
@@ -340,13 +383,15 @@ export class ModelView {
 			}
 			if (v.shape.lamp !== undefined) {
 				const st = active ? (ent as unknown as { getPresentState?(t: number): string }).getPresentState?.(simTime) ?? "" : "";
-				v.shape.lamp.c = STATE_COLORS[st] ?? "#6c7176";
+				const color = STATE_COLORS[st] ?? "#6c7176";
+				if (v.shape.lamp.c !== color) { v.shape.lamp.c = color; v.thing.rev++; }
 			}
 		}
 		void running;
 	}
 
 	render(): void {
+		this.refresh();
 		const now = performance.now(), dt = clamp((now - this.lastFrame) / 1000, 0, 0.05);
 		// 遅い PC では、細かさを 1 段ずつ下げる（続けて描いたコマの間だけを見る。タブを離れていた間は数えない）
 		if (!this.idle && now - this.lastFrame < 5000) {
@@ -367,7 +412,7 @@ export class ModelView {
 		// 何も変わっていなければ描かない（止まっている間も描き続けると、ノート PC の電池と熱の無駄になる）
 		const seen: unknown[] = [this.renderer.scale, this.level, this.host.clientWidth, this.host.clientHeight, devicePixelRatio, walking, ...cam.eye, ...cam.dir];
 		for (const it of list) seen.push(it.e, it.e.parts, it.sel, ...it.p, ...it.q);
-		for (const v of this.visuals.values()) seen.push(v.shape.lamp?.c, v.label.textContent);
+		for (const v of this.visuals.values()) seen.push(v.shape.lamp?.c, v.label.text);
 		const same = seen.length === this.drawn.length && seen.every((x, k) => x === this.drawn[k]);
 		this.settle = same ? this.settle - 1 : QUALITY[this.level].grow === 0 ? 0 : SETTLE;
 		this.idle = same && this.settle < 0;
@@ -394,25 +439,22 @@ export class ModelView {
 	private placeLabels(cam: View): void {
 		const w = this.host.clientWidth, h = this.host.clientHeight;
 		// 上から見る時は、部品の手前（見ている側）の床に置く
-		const flat = Math.hypot(cam.dir[0], cam.dir[1]), turn = Math.round(Math.atan2(-cam.dir[1], -cam.dir[0]) * 18 / Math.PI) * Math.PI / 18;
-		const near = flat > 1e-3 ? [Math.cos(turn), Math.sin(turn)] : [0, -1];
-		const all = [...this.visuals.values()], layout = [near, ...all.map(v => [v.p, v.rz, v.size])].join();
-		if (layout !== this.labelLayout) { // 手前の床がほかの部品に掛かる時は、部品の上に出す（向きを 10 度ごとに見直す）
-			this.labelLayout = layout;
-			this.labelOnTop.clear();
-			for (const v of all) {
-				const [x, y] = this.beside(v, near);
-				if (all.some(o => o !== v && covers(o, x, y))) this.labelOnTop.add(v);
-			}
+		const flat = Math.hypot(cam.dir[0], cam.dir[1]), turn = flat > 1e-3 ? Math.round(Math.atan2(-cam.dir[1], -cam.dir[0]) * 18 / Math.PI) : -9;
+		const near = [Math.cos(turn * Math.PI / 18), Math.sin(turn * Math.PI / 18)];
+		if (this.crowd === null || this.crowd.turn !== turn) { // 手前の床がほかの部品に掛かる時は、部品の上に出す（向きを 10 度ごとに見直す）
+			this.crowd ??= { turn, floor: new FloorMap(this.visuals.values()) };
+			this.crowd.turn = turn;
+			for (const v of this.visuals.values()) v.label.onTop = this.crowd.floor.taken(v, ...this.beside(v, near));
 		}
-		for (const v of this.visuals.values()) {
-			const at: Vec3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
-				: this.labelOnTop.has(v) ? [v.p[0], v.p[1], v.shape.top + 0.3] : [...this.beside(v, near), 0];
-			const q = this.renderer.project(at);
-			const far = Math.hypot(at[0] - cam.eye[0], at[1] - cam.eye[1], at[2] - cam.eye[2]) > (this.walker !== null ? 14 : 150);
-			const show = q !== null && !far && q[0] > -80 && q[0] < w + 80 && q[1] > -20 && q[1] < h + 20;
-			v.label.style.display = show ? "" : "none";
-			if (show) v.label.style.transform = `translate(-50%, -50%) translate(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px)`;
+		const walking = this.walker !== null, scale = h / (2 * (cam.ta ?? Math.tan(FOV / 2)));
+		for (const [ent, v] of this.visuals) {
+			const at: Vec3 = walking ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
+				: v.label.onTop ? [v.p[0], v.p[1], v.shape.top + 0.3] : [...this.beside(v, near), 0];
+			const away = Math.hypot(at[0] - cam.eye[0], at[1] - cam.eye[1], at[2] - cam.eye[2]);
+			// 部品が点のように小さい間は、名札で埋まるだけなので出さない（選んだ物は出す）
+			const tiny = Math.max(v.size[0], v.size[1]) * scale / away < TINY && !this.selection.has(ent);
+			const q = tiny || (walking && away > 14) ? null : this.renderer.project(at);
+			v.label.show(q !== null && q[0] > -80 && q[0] < w + 80 && q[1] > -20 && q[1] < h + 20 ? q : null);
 		}
 	}
 
@@ -449,7 +491,7 @@ export class ModelView {
 			if (d < 1e-6) break;
 			let hit: Vec3 | null = null;
 			for (const [ox, h] of [[0, 0.3], [0.22, 0.6], [-0.22, 0.6], [0, 1.1]]) {
-				const q = this.walls.ray([w.x - dy / d * ox, w.y + dx / d * ox, h], [dx / d, dy / d, 0], 0.3 + d);
+				const q = this.obstacles().ray([w.x - dy / d * ox, w.y + dx / d * ox, h], [dx / d, dy / d, 0], 0.3 + d);
 				if (q !== null) { hit = q.normal; break; }
 			}
 			if (hit === null) break;
@@ -498,6 +540,7 @@ export class ModelView {
 	}
 
 	pick(ev: { clientX: number; clientY: number }): Entity | null {
+		this.refresh();
 		const ray = this.ray(ev), hit = ray && this.world.ray(ray.origin, ray.direction, 5000);
 		return hit === null ? null : this.owner.get(hit.body) ?? null;
 	}
@@ -524,7 +567,7 @@ export class ModelView {
 				return;
 			}
 			if (ev.key === "Delete" || ev.key === "Backspace") {
-				for (const e of this.selection) this.ops.remove(e);
+				this.ops.engine.batch(() => { for (const e of this.selection) this.ops.remove(e); });
 				this.setSelection([]);
 			}
 		});
@@ -604,11 +647,12 @@ export class ModelView {
 				const nx = snap(f[0] - grab[0]), ny = snap(f[1] - grab[1]);
 				const [ox, oy] = this.ops.position(dragEnt);
 				if (nx === ox && ny === oy) return;
-				for (const e of this.selection) {
-					const [x, y] = this.ops.position(e);
-					this.ops.move(e, x + nx - ox, y + ny - oy);
-				}
-				this.rebuild();
+				this.ops.engine.batch(() => {
+					for (const e of this.selection) {
+						const [x, y] = this.ops.position(e);
+						this.ops.move(e, x + nx - ox, y + ny - oy);
+					}
+				});
 			}
 			else if ((mode === "link" || mode === "unlink") && dragEnt !== null) {
 				const f = this.floorAt(ev);

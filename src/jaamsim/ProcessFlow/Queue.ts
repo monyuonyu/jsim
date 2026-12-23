@@ -66,6 +66,8 @@ function jint(x: number): number {
 	return Math.trunc(x);
 }
 
+const isQueueUser = (o: unknown): boolean => o instanceof QueueUser;
+
 export class Queue extends LinkedComponent {
 
 	private readonly priority: SampleInput;
@@ -226,7 +228,7 @@ export class Queue extends LinkedComponent {
 
 		// Identify the objects that use this queue
 		this.userList.length = 0;
-		for (const each of this.getJaamSimModel().getClonesOfIterator(Entity, (o: unknown) => o instanceof QueueUser)) {
+		for (const each of this.getJaamSimModel().getFixedList(isQueueUser)) {
 			const u = each as unknown as QueueUser;
 			if (u.getQueues().includes(this))
 				this.userList.push(u);

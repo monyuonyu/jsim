@@ -131,7 +131,7 @@ export abstract class StateEntity extends DisplayEntity implements StateUser {
 			return;
 
 		// Java: getClonesOfIterator(Entity.class, StateEntityListener.class)（interface は判定の関数で渡す）
-		for (const ent of this.getJaamSimModel().getClonesOfIterator(Entity, isStateEntityListener)) {
+		for (const ent of this.getJaamSimModel().getFixedList(isStateEntityListener)) {
 			const sel = ent as unknown as StateEntityListener;
 			if (sel.isWatching(this))
 				this.addStateListener(sel);

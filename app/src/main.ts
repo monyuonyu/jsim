@@ -34,7 +34,12 @@ const props = new QuickProps($("props"), ops, toast);
 props.onStopTime = () => { syncStopTime(); updateButtons(); };
 const dash = new Dashboard($("dashboard"), ops);
 const experiment = new Experiment($("experiment"), ops, () => engine.saveText(), toast);
-const history = new History(engine, () => { view.setSelection([]); view.rebuild(); });
+const history = new History(engine, kept => {
+	document.querySelector(".prop-window")?.remove();
+	if (kept) { props.refresh(); return; }
+	view.setSelection([]);
+	view.rebuild();
+});
 let clipboard: import("../../src/jaamsim/internal.ts").Entity[] = [];
 let pasteCount = 0;
 const aiTools = new AiTools(ops, experiment);
@@ -635,8 +640,8 @@ view.onDrop = (id, x, y) => {
 
 let lastState = engine.state;
 history.onEdit = () => { updateButtons(); experiment.modelEdited(); };
-engine.onChange(() => {
-	view.rebuild();
+engine.onChange(placedOnly => {
+	view.rebuild(placedOnly);
 	closeStalePropWindow();
 	props.refreshValues();
 	syncStopTime();

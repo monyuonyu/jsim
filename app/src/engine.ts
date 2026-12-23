@@ -4,7 +4,7 @@
  * - 実行の操作（リセット・実行・1 歩・停止・速さ・止める時刻）。描く間ごとに少しずつ時間を進める
  */
 import {
-	JaamSimModel, InputAgent, KeywordIndex, Entity, DisplayEntity, Input, Log, FileSystem, InputErrorException,
+	JaamSimModel, InputAgent, JFile, KeywordIndex, Entity, DisplayEntity, Input, Log, FileSystem, InputErrorException,
 } from "../../src/jaamsim/internal.ts";
 import type { RunListener } from "../../src/jaamsim/basicsim/RunListener.ts";
 import { installVfs, putUserFile } from "./vfs.ts";
@@ -12,6 +12,9 @@ import { getLang } from "./i18n.ts";
 import { speak } from "./messages.ts";
 
 export type RunState = "idle" | "running" | "paused" | "ended";
+
+/** 置き場所と向きだけを変える入力 */
+const PLACING = new Set(["Position", "Orientation", "Points"]);
 
 export class Engine {
 	sm!: JaamSimModel;
@@ -22,7 +25,7 @@ export class Engine {
 	stopTime: number | null = null;
 	/** 実行の誤り（あれば） */
 	error: string | null = null;
-	private readonly listeners = new Set<() => void>();
+	private readonly listeners = new Set<(placedOnly: boolean) => void>();
 	private logIndex = 0;
 	readonly log: string[] = [];
 
@@ -33,13 +36,32 @@ export class Engine {
 		this.newModel();
 	}
 
-	/** 変わったことを画面に知らせる */
-	onChange(fn: () => void): () => void {
+	/** 変わったことを画面に知らせる。placedOnly なら、変わったのは置き場所と向きだけ（つなぎや名前は前のまま） */
+	onChange(fn: (placedOnly: boolean) => void): () => void {
 		this.listeners.add(fn);
 		return () => this.listeners.delete(fn);
 	}
-	changed(): void {
-		for (const fn of this.listeners) fn();
+	changed(placedOnly = false): void {
+		if (this.batching > 0) {
+			this.held = placedOnly && this.held !== "all" ? "placed" : "all";
+			return;
+		}
+		for (const fn of this.listeners) fn(placedOnly);
+	}
+	private batching = 0;
+	private held: "" | "placed" | "all" = "";
+	/** 続けて何度も変える時に、画面への知らせを終わりの 1 回にまとめる */
+	batch<T>(run: () => T): T {
+		this.batching++;
+		try { return run(); }
+		finally {
+			this.batching--;
+			if (this.batching === 0 && this.held !== "") {
+				const placedOnly = this.held === "placed";
+				this.held = "";
+				this.changed(placedOnly);
+			}
+		}
 	}
 
 	/** モデルの名前（開いたファイルの名前） */
@@ -61,6 +83,27 @@ export class Engine {
 		this.state = "idle";
 		this.error = null;
 		this.changed();
+	}
+
+	/**
+	 * 今のモデル（控え from のとおり）を、違う所だけ直して控え to のとおりにする。
+	 * 入力の行の違いだけなら使える。書き出して to と同じになったかを確かめ、ならなければ false（読み直しが要る）
+	 */
+	patch(from: string, to: string): boolean {
+		if (this.state !== "idle") return false;
+		const input = /^(\S+ \S+) \{ .* \}$/, isInput = (l: string) => input.test(l) && !l.startsWith("Define ");
+		const a = from.split("\n"), b = to.split("\n");
+		// 部品の増減（Define の行）や見出しの違いがあれば、読み直しに任せる
+		if (a.filter(l => l.startsWith("Define ")).join("\n") !== b.filter(l => l.startsWith("Define ")).join("\n")) return false;
+		const before = new Set(a), after = new Set(b), keys = new Set(b.filter(isInput).map(l => input.exec(l)![1]));
+		const lost = new Set(a.filter(l => !after.has(l) && isInput(l)).map(l => input.exec(l)![1]).filter(k => !keys.has(k)));
+		const lines = [...[...lost].map(k => `${k} { }`), ...b.filter(l => !before.has(l) && isInput(l))];
+		if (lines.length > 200) return false;
+		try { InputAgent.readBufferedStream(this.sm, lines.join("\n"), JFile.toURI("/model/model.cfg", false), null); }
+		catch { return false; }
+		if (this.saveText() !== to) return false;
+		this.changed();
+		return true;
 	}
 
 	/** 入力の文字列（.cfg の中身）を読む */
@@ -96,7 +139,7 @@ export class Engine {
 	setInput(ent: Entity, keyword: string, value: string): void {
 		const kw = KeywordIndex.formatInput(keyword, value);
 		InputAgent.apply(ent, kw);
-		this.changed();
+		this.changed(PLACING.has(keyword));
 	}
 
 	getInputString(ent: Entity, keyword: string): string {

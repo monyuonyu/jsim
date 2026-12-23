@@ -1007,7 +1007,9 @@ export class InputAgent {
 
 		// Prepare a sorted list of all the entities that were edited
 		const entityList: Entity[] = [];
-		for (const ent of simModel.getClonesOfIterator(Entity)) {
+		// 並べ終えた newEntities を先に入れておく（順はこの後の並べ替えで決まる。並んでいる物の並べ替えは速い）
+		const known = new Set(newEntities);
+		for (const ent of [...newEntities, ...[...simModel.getClonesOfIterator(Entity)].filter(e => !known.has(e))]) {
 			if (!ent.isEdited() || !ent.isRegistered())
 				continue;
 			if (ent instanceof ObjectType || ent.getObjectType() === null)

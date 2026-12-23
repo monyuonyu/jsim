@@ -1,5 +1,5 @@
 /*
- * 元に戻す・やり直す。モデルの変わるたびに .cfg の文字列を控え、戻す時はそれを読み直す
+ * 元に戻す・やり直す。モデルの変わるたびに .cfg の文字列を控え、戻す時は違う行だけを当てるか、全部を読み直す
  * （JaamSim の入力は、書き出して読み直すと同じモデルになるので、これがいちばん確か）。
  * 流しても入力は変わらないので、実行の途中（一時停止中・終わった後）の編集も控える。
  * 保存した時の文字列も覚えておき、今と違えば「変更あり」とする（元に戻して保存した時に戻れば変更なし）。
@@ -15,7 +15,7 @@ export class History {
 	private pending = false;      // 控えるのを待っている変化がある
 	private saved: string | null = "";
 
-	constructor(readonly engine: Engine, readonly onRestore: () => void) {
+	constructor(readonly engine: Engine, readonly onRestore: (kept: boolean) => void) {
 		this.current = engine.saveText();
 		this.saved = this.current;
 		engine.onChange(() => this.schedule());
@@ -23,7 +23,7 @@ export class History {
 		window.addEventListener("pointerdown", () => { this.pressed = true; }, true);
 		// ライブラリからのドラッグ（HTML のドラッグ＆ドロップ）では pointerup が来ず pointercancel になる
 		for (const ev of ["pointerup", "pointercancel", "dragend", "drop"])
-			window.addEventListener(ev, () => { this.pressed = false; this.schedule(); }, true);
+			window.addEventListener(ev, () => { this.pressed = false; if (this.pending) this.schedule(); }, true);
 	}
 
 	private pressed = false;
@@ -125,8 +125,11 @@ export class History {
 
 	private restore(text: string): void {
 		this.restoring = true;
+		let kept = false;
 		try {
-			this.engine.newModel(text, this.engine.modelName);
+			// 値の違いだけなら、部品はそのままで値を戻す（速く、選んだ物も残る）
+			kept = this.engine.patch(this.current, text);
+			if (!kept) this.engine.newModel(text, this.engine.modelName);
 			this.current = text;
 			this.pending = false;
 			clearTimeout(this.timer);
@@ -134,7 +137,7 @@ export class History {
 		finally {
 			this.restoring = false;
 		}
-		this.onRestore();
+		this.onRestore(kept);
 		this.onEdit();
 	}
 }
