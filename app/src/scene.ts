@@ -1,11 +1,11 @@
 /*
- * 真ん中の 3D の作業場（FlexSim のモデルの画面にならう）。描くのはプリンエンジン（purin/engine.js）。
+ * 真ん中の 3D の作業場（FlexSim のモデルの画面にならう）。描くのはプリンエンジン（purin-engine）。エンジンを使うのはこのファイルと parts.ts だけ。
  * 操作: 左ドラッグ = 部品を動かす（何も無い所なら画面を平行に動かす）、右ドラッグ = 回す、ホイール = 寄る・離れる、
  *       A を押しながら部品から部品へドラッグ = つなぐ、Q を押しながら = つなぎを外す、Delete = 消す
  * 指: 1 本 = 平行に動かす・部品を動かす、2 本 = 寄る・離れる・回す
  * 歩く: W A S D か矢印（指なら左下のスティック）で歩き、ドラッグで見回す。Esc で戻る
  */
-import PE, { type Body, type DrawItem, type Part, type Quat, type Renderer, type Thing, type V3, type View } from "./purin/engine.js";
+import { makeBody, Physics, quatFromEuler, Renderer, type Body, type DrawItem, type Part, type Quat, type Vec3, type View } from "purin-engine";
 import { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
 import { buildCad, buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
 import type { ModelOps } from "./model.ts";
@@ -22,14 +22,14 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 interface Visual {
 	shape: Shape;
-	thing: Thing;
-	p: V3;
+	thing: DrawItem["e"];
+	p: Vec3;
 	rz: number;
-	size: V3;
+	size: Vec3;
 	label: HTMLElement;
 	key: string;         // 形を作り直すかの目安（大きさ・点）
 }
-interface Item { thing: Thing; p: V3; rz: number; key: string }
+interface Item { thing: DrawItem["e"]; p: Vec3; rz: number; key: string }
 
 const STATE_COLORS: Record<string, string> = {
 	Idle: "#e0c000", Working: "#2fbf4a", Blocked: "#d04040", Stopped: "#d04040",
@@ -50,7 +50,7 @@ export class ModelView {
 	readonly canvas = document.createElement("canvas");
 	readonly renderer: Renderer;
 	private readonly labels = document.createElement("div");
-	private target: V3 = [0, 0, 0];
+	private target: Vec3 = [0, 0, 0];
 	private radius = 22;
 	private theta = 0;              // 横の角度（0 = 手前（-y）から見る）
 	private phi = 0.9;              // 真上からの角度
@@ -60,8 +60,8 @@ export class ModelView {
 	private rubber: DrawItem[] = [];
 	private hall = buildHall(-12, -8, 12, 8);
 	private hallKey = "";
-	private world = new PE.Physics(0);
-	private walls = new PE.Physics(0);  // 歩く時にぶつかる物
+	private world = new Physics(0);
+	private walls = new Physics(0);  // 歩く時にぶつかる物
 	private readonly owner = new Map<Body, Entity>();
 	selection = new Set<Entity>();
 	private keys = new Set<string>();
@@ -87,7 +87,7 @@ export class ModelView {
 
 	constructor(readonly host: HTMLElement, readonly ops: ModelOps) {
 		host.appendChild(this.canvas);
-		this.renderer = new PE.Renderer(this.canvas, QUALITY[0]);
+		this.renderer = new Renderer(this.canvas, QUALITY[0]);
 		// GPU が無く CPU で描いている時は、はじめから軽くする
 		const gl = this.renderer.gl, info = gl.getExtension("WEBGL_debug_renderer_info");
 		if (info !== null && /swiftshader|llvmpipe|basic render/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)))) this.setQuality(3);
@@ -114,8 +114,8 @@ export class ModelView {
 			const w = this.walker, c = Math.cos(w.pitch);
 			return { eye: [w.x, w.y, 1.6], dir: [Math.sin(w.yaw) * c, Math.cos(w.yaw) * c, Math.sin(w.pitch)], ta: this.aspect() < 1 ? 0.78 : 0.55, near: 0.06, far: 220 };
 		}
-		const s = Math.sin(this.phi), d: V3 = [s * Math.sin(this.theta), -s * Math.cos(this.theta), Math.cos(this.phi)];
-		const eye = this.target.map((t, i) => t + d[i] * this.radius) as V3;
+		const s = Math.sin(this.phi), d: Vec3 = [s * Math.sin(this.theta), -s * Math.cos(this.theta), Math.cos(this.phi)];
+		const eye = this.target.map((t, i) => t + d[i] * this.radius) as Vec3;
 		return { eye, dir: [-d[0], -d[1], -d[2]], ta: Math.tan(FOV / 2), near: Math.max(0.1, this.radius * 0.02), far: this.radius * 6 + 300 };
 	}
 
@@ -141,14 +141,14 @@ export class ModelView {
 		if (tall && Math.abs(Math.sin(this.theta)) < 0.7) this.theta = -Math.PI / 2 + 0.25;
 		// 四隅（部品の大きさと名前の分を足す）が全部入るまで離れる
 		const margin = 1.2, th = Math.tan(FOV / 2) * 0.94, tw = th * this.aspect();
-		const cs: V3[] = [];
+		const cs: Vec3[] = [];
 		for (const x of [x0 - margin, x1 + margin]) for (const y of [y0 - margin, y1 + margin]) for (const z of [0, 1.8]) cs.push([x, y, z]);
 		const fits = (r: number): boolean => {
 			this.radius = r;
-			const { eye, dir: f } = this.camera(), l = Math.hypot(f[0], f[1]) || 1, rt: V3 = [f[1] / l, -f[0] / l, 0];
-			const up: V3 = [rt[1] * f[2], -rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]];
+			const { eye, dir: f } = this.camera(), l = Math.hypot(f[0], f[1]) || 1, rt: Vec3 = [f[1] / l, -f[0] / l, 0];
+			const up: Vec3 = [rt[1] * f[2], -rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]];
 			return cs.every(c => {
-				const d = c.map((v, i) => v - eye[i]), dot = (a: V3) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], z = dot(f);
+				const d = c.map((v, i) => v - eye[i]), dot = (a: Vec3) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], z = dot(f);
 				return z > 0.5 && Math.abs(dot(rt)) < z * tw && Math.abs(dot(up)) < z * th;
 			});
 		};
@@ -197,20 +197,20 @@ export class ModelView {
 				this.selection.delete(ent);
 			}
 		}
-		this.renderer.free(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => p.mesh ?? []))));
+		this.renderer.freeMeshes(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => p.mesh ?? []))));
 		// 指す・ぶつかる判定の世界と、建物の広さ
-		this.world = new PE.Physics(0);
-		this.walls = new PE.Physics(0);
+		this.world = new Physics(0);
+		this.walls = new Physics(0);
 		this.owner.clear();
 		let x0 = -9, x1 = 9, y0 = -5, y1 = 5;
 		for (const [ent, v] of this.visuals) {
-			const b = PE.makeBody({ p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
+			const b = makeBody({ name: ent.getName(), p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
 			if (b === null) continue;
 			this.world.add(b);
 			this.owner.set(b, ent);
 			// 大きな CAD の形（建屋・ラインの全体など）は、箱でふさがずに中を歩けるようにする
 			if (this.ops.defOf(ent)?.id !== "shape" || Math.min(v.size[0], v.size[1]) < 3) {
-				const w = PE.makeBody({ p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
+				const w = makeBody({ name: ent.getName(), p: v.p, r: [0, 0, v.rz * 180 / Math.PI], parts: v.shape.pick, body: "fix" });
 				if (w !== null) this.walls.add(w);
 			}
 			x0 = Math.min(x0, b.lo[0]); x1 = Math.max(x1, b.hi[0]); y0 = Math.min(y0, b.lo[1]); y1 = Math.max(y1, b.hi[1]);
@@ -229,10 +229,10 @@ export class ModelView {
 	private bounds: [number, number, number, number] = [-12, -8, 12, 8];
 
 	/** 線 1 本（細い棒と、先の矢印、送る口の赤い印） */
-	private line(a: V3, b: V3, c: string, marks: boolean): DrawItem[] {
+	private line(a: Vec3, b: Vec3, c: string, marks: boolean): DrawItem[] {
 		const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d);
 		if (l < 1e-4) return [];
-		const w = 0.035, q = PE.qe([0, -Math.asin(d[2] / l) * 180 / Math.PI, Math.atan2(d[1], d[0]) * 180 / Math.PI]);
+		const w = 0.035, q = quatFromEuler([0, -Math.asin(d[2] / l) * 180 / Math.PI, Math.atan2(d[1], d[0]) * 180 / Math.PI]);
 		const parts: Part[] = [{ k: "box", s: [l, w, w], c, m: "plain", b: 0, ns: true }];
 		if (marks) {
 			parts.push({ k: "cone", s: [0.2, 0.2, 0.3], at: [l / 2 - 0.15, 0, 0], r: [0, 90, 0], c, m: "plain", ns: true });
@@ -242,7 +242,7 @@ export class ModelView {
 	}
 
 	/** つなぎの端の位置（送る側は右の端、受ける側は左の端）。相手 to があれば、広い台では相手の正面に寄せる */
-	private portPos(e: Entity, isOut: boolean, to?: V3): V3 {
+	private portPos(e: Entity, isOut: boolean, to?: Vec3): Vec3 {
 		const ent = e as DisplayEntity, v = this.visuals.get(e);
 		const pts = this.isLine(e) ? this.ops.points(ent) : [];
 		const h = Math.max(v?.shape.top ?? ent.getSize().z, 0.1) + 0.12;
@@ -338,7 +338,7 @@ export class ModelView {
 		for (const [ent, v] of this.visuals) list.push({ e: v.thing, p: v.p, q: turnZ(v.rz), sel: !walking && this.selection.has(ent) });
 		for (const m of this.items.values()) list.push({ e: m.thing, p: m.p, q: turnZ(m.rz) });
 		const cam = this.camera();
-		const focus: V3 = walking ? [cam.eye[0] + cam.dir[0] * 9, cam.eye[1] + cam.dir[1] * 9, 0] : this.target;
+		const focus: Vec3 = walking ? [cam.eye[0] + cam.dir[0] * 9, cam.eye[1] + cam.dir[1] * 9, 0] : this.target;
 		// 何も変わっていなければ描かない（止まっている間も描き続けると、ノート PC の電池と熱の無駄になる）
 		const seen: unknown[] = [this.renderer.scale, this.level, this.host.clientWidth, this.host.clientHeight, devicePixelRatio, walking, ...cam.eye, ...cam.dir];
 		for (const it of list) seen.push(it.e, it.e.parts, it.sel, ...it.p, ...it.q);
@@ -354,13 +354,13 @@ export class ModelView {
 		this.level = level;
 		this.slow = 0;
 		this.renderer.scale = Math.min(devicePixelRatio || 1, QUALITY[level].scale);
-		this.renderer.quality(QUALITY[level]);
+		this.renderer.setQuality(QUALITY[level]);
 	}
 
 	private placeLabels(cam: View): void {
 		const w = this.host.clientWidth, h = this.host.clientHeight;
 		for (const v of this.visuals.values()) {
-			const at: V3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
+			const at: Vec3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
 				: [v.p[0], v.p[1] - (this.isWide(v) ? v.size[1] / 2 + 0.35 : v.size[1] / 2 + 0.35), 0];
 			const q = this.renderer.project(at);
 			const far = Math.hypot(at[0] - cam.eye[0], at[1] - cam.eye[1], at[2] - cam.eye[2]) > (this.walker !== null ? 14 : 150);
@@ -402,10 +402,10 @@ export class ModelView {
 		for (let i = 0; i < 3; i++) {
 			const d = Math.hypot(dx, dy);
 			if (d < 1e-6) break;
-			let hit: V3 | null = null;
+			let hit: Vec3 | null = null;
 			for (const [ox, h] of [[0, 0.3], [0.22, 0.6], [-0.22, 0.6], [0, 1.1]]) {
 				const q = this.walls.ray([w.x - dy / d * ox, w.y + dx / d * ox, h], [dx / d, dy / d, 0], 0.3 + d);
-				if (q !== null) { hit = q.n; break; }
+				if (q !== null) { hit = q.normal; break; }
 			}
 			if (hit === null) break;
 			const n = Math.hypot(hit[0], hit[1]) || 1, nx = hit[0] / n, ny = hit[1] / n, into = dx * nx + dy * ny;
@@ -438,22 +438,23 @@ export class ModelView {
 
 	// ---- 操作 ----
 
-	private ray(ev: { clientX: number; clientY: number }): { o: V3; d: V3 } {
+	private ray(ev: { clientX: number; clientY: number }): { origin: Vec3; direction: Vec3 } | null {
 		const r = this.canvas.getBoundingClientRect();
 		return this.renderer.ray(ev.clientX - r.left, ev.clientY - r.top);
 	}
 
 	/** 画面の点の下の床の位置（JaamSim の x, y） */
 	floorAt(ev: { clientX: number; clientY: number }): [number, number] | null {
-		const { o, d } = this.ray(ev);
-		if (d[2] > -1e-4) return null;
+		const ray = this.ray(ev);
+		if (ray === null || ray.direction[2] > -1e-4) return null;
+		const { origin: o, direction: d } = ray;
 		const t = -o[2] / d[2];
 		return [o[0] + d[0] * t, o[1] + d[1] * t];
 	}
 
 	pick(ev: { clientX: number; clientY: number }): Entity | null {
-		const { o, d } = this.ray(ev), h = this.world.ray(o, d, 5000);
-		return h === null ? null : this.owner.get(h.b) ?? null;
+		const ray = this.ray(ev), hit = ray && this.world.ray(ray.origin, ray.direction, 5000);
+		return hit === null ? null : this.owner.get(hit.body) ?? null;
 	}
 
 	private bindInput(): void {

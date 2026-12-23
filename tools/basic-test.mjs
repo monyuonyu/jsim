@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron } from "playwright-core";
+import { launchElectron } from "./electron.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ng = 0;
@@ -11,10 +11,7 @@ const ok = (name, cond, info = "") => { console.log((cond ? "  OK  " : "  NG  ")
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jsim-basic-"));
 
 async function launch() {
-	const app = await electron.launch({
-		args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox", "."],
-		env: { ...process.env, ELECTRON_DISABLE_SANDBOX: "1" },
-	});
+	const app = await launchElectron();
 	const w = await app.firstWindow();
 	const errs = [];
 	w.on("pageerror", e => errs.push(e.message));
@@ -148,6 +145,7 @@ async function launch() {
 	await h.menu(1, "サンプルモデルを開く");
 	await h.w.mouse.click(5, 300);   // 何も選ばない（右の欄はモデルの設定）
 	await h.w.evaluate(() => window.jsim.view.setSelection([]));
+	await h.w.locator("#rtab-props").click();   // 何も選んでいない時は AI の欄が出ている
 	const tbStop = h.w.locator("#toolbar input[type=number]");
 	await tbStop.fill("0.01"); await tbStop.press("Enter"); await sleep(300);
 	const right = await h.w.locator("#props input[type=number]").first().inputValue();

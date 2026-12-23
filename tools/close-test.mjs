@@ -1,16 +1,13 @@
 // 窓を閉じる試験（Electron）。変更が無ければすぐ閉じる。流しただけでは変更に数えない。
 // 変更があれば確かめの問いが出て、「キャンセル」なら閉じない、「保存しないで閉じる」なら閉じる。
 // 使い方: npx vite build && xvfb-run -a node tools/close-test.mjs
-import { _electron as electron } from "playwright-core";
+import { launchElectron } from "./electron.mjs";
 
 let fails = 0;
 const ok = (name, cond, extra = "") => { console.log(`  ${cond ? "OK" : "NG"}  ${name}${cond ? "" : "  " + extra}`); if (!cond) fails++; };
 
 async function launch() {
-	const app = await electron.launch({
-		args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox", "."],
-		env: { ...process.env, ELECTRON_DISABLE_SANDBOX: "1" },
-	});
+	const app = await launchElectron();
 	const w = await app.firstWindow();
 	await w.waitForTimeout(2500);
 	// 問いの窓は出さずに、答えを決めておく

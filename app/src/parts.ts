@@ -3,13 +3,13 @@
  * 座標は JaamSim と同じ: x 右、y 奥、z 上。原点は床の中心。sx: 長さ、sy: 奥行き、sz: 高さ（m）
  */
 import type { Shape3D } from "./cad/mesh.ts";
-import type { Part, V3 } from "./purin/engine.js";
+import type { MaterialName, Part, Vec3 } from "purin-engine";
 
 const FRAME = "#2f5f9a", STEEL = "#aeb4ba", DARK = "#33383e", WHITE = "#e9ebec", YELLOW = "#f0be1e";
 
-const box = (s: V3, at: V3, c: string, m = "plain", o: Partial<Part> = {}): Part => ({ k: "box", s, at, c, m, ...o });
+const box = (s: Vec3, at: Vec3, c: string, m: MaterialName = "plain", o: Partial<Part> = {}): Part => ({ k: "box", s, at, c, m, ...o });
 /** 丸い棒。axis の向きに len の長さ */
-const rod = (d: number, len: number, at: V3, axis: "x" | "y" | "z", c: string, m = "plain", o: Partial<Part> = {}): Part =>
+const rod = (d: number, len: number, at: Vec3, axis: "x" | "y" | "z", c: string, m: MaterialName = "plain", o: Partial<Part> = {}): Part =>
 	({ k: "cyl", s: [d, d, len], at, r: axis === "x" ? [0, 90, 0] : axis === "y" ? [90, 0, 0] : [0, 0, 0], c, m, ...o });
 const corners: [number, number][] = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 export const hex = (n: number): string => "#" + n.toString(16).padStart(6, "0");
@@ -109,7 +109,7 @@ export function buildShape(id: string, sx: number, sy: number, sz: number, color
 		case "resource": case "resunit": case "pool": {
 			// 作業者: 靴・ズボン・反射ベスト・ヘルメット
 			const h = Math.max(sz, 1.65) / 1.7, v = hex(color);
-			const q = (x: Part): Part => ({ ...x, s: x.s.map(a => a * h) as V3, at: x.at!.map(a => a * h) as V3 });
+			const q = (x: Part): Part => ({ ...x, s: x.s.map(a => a * h) as Vec3, at: x.at!.map(a => a * h) as Vec3 });
 			for (const y of [-1, 1]) {
 				p.push(q({ k: "capsule", s: [0.17, 0.17, 0.86], at: [0, y * 0.1, 0.46], c: "#27364f", m: "cloth" }));
 				p.push(q(box([0.28, 0.12, 0.09], [0.04, y * 0.1, 0.045], "#22252a")));
@@ -153,7 +153,7 @@ export function buildConveyor(pts0: [number, number][], width: number, h: number
 	dir.forEach((ang, i) => {
 		const ca = i > 0 ? cut[i - 1] : 0, cb = i < cut.length ? cut[i] : 0, len = lens[i] - ca - cb, c = Math.cos(ang), s = Math.sin(ang);
 		const x0 = pts[i][0] + c * (ca + len / 2), y0 = pts[i][1] + s * (ca + len / 2);
-		const put = (x: number, y: number, z: number): V3 => [x0 + x * c - y * s, y0 + x * s + y * c, z];
+		const put = (x: number, y: number, z: number): Vec3 => [x0 + x * c - y * s, y0 + x * s + y * c, z];
 		if (len > 0.02) {
 			const seg: Part[] = [];
 			rollers(seg, -len / 2, len / 2, width, h - 0.038);
