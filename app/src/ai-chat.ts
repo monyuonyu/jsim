@@ -70,6 +70,8 @@ export class AiChat {
 	/** 頼んだ時（やり取りの欄を見せる） */
 	onAsk: () => void = () => {};
 	onBusy: (b: boolean) => void = () => {};
+	/** ここでは AI を使えないと分かった時 */
+	onUnavailable: () => void = () => {};
 	/** 選んでいる部品の名前 */
 	selected: () => string[] = () => [];
 	suggest: () => Suggest[] = () => [];
@@ -81,7 +83,7 @@ export class AiChat {
 		this.note(t("Ask the AI to look at, build or change the model, or to run it and explain the results. Each request can be undone in one step."));
 		this.ready = (app !== undefined ? Promise.resolve(app) : webAi().catch(() => null)).then(h => {
 			this.host = h;
-			if (h === null) { this.note(t("The AI cannot be used when jsim is opened as an ordinary web page. Use the app version (Windows / Linux), or open it in Claude.")); return; }
+			if (h === null) { this.bar.hidden = true; this.onUnavailable(); this.note(t("The AI cannot be used when jsim is opened as an ordinary web page. Use the app version (Windows / Linux), or open it in Claude.")); return; }
 			h.onEvent(ev => this.onEvent(ev));
 			h.onToolCall((name, input) => this.tools.run(name, input));
 			const reset = el("button", "", t("New conversation"));

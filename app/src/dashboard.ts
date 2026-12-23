@@ -126,12 +126,12 @@ export class Dashboard {
 		// 数の推移
 		const c1 = card(t("Queue content over time"));
 		if (this.content.size === 0) c1.append(this.note(t("Run the model to see the graph.")));
-		else c1.append(this.lineChart([...this.content.values()], true));
+		else c1.append(this.lineChart([...this.content.values()]));
 
 		// 出口の数
 		const c2 = card(t("Items exited over time"));
 		if (this.output.size === 0) c2.append(this.note(t("Run the model to see the graph.")));
-		else c2.append(this.lineChart([...this.output.values()], false));
+		else c2.append(this.lineChart([...this.output.values()]));
 
 		// 平均滞在時間
 		const c3 = card(t("Average staytime (s)"));
@@ -164,13 +164,12 @@ export class Dashboard {
 		const X = (v: number) => L + (v / xMax) * (w - L - R);
 		const Y = (v: number) => h - B - (v / yMax) * (h - T - B);
 		g.strokeStyle = "#e3e8ed"; g.fillStyle = "#5b6570"; g.lineWidth = 1;
-		for (let i = 0; i <= 4; i++) {
-			const v = (yMax / 4) * i, y = Y(v);
+		for (const v of ticks(yMax, r => Math.max(1, roundStep(r)))) { // 個数なので、1 より細かくしない
+			const y = Y(v);
 			g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
-			g.textAlign = "right"; g.fillText(Number.isInteger(v) ? String(v) : v.toFixed(1), L - 4, y + 4);
+			g.textAlign = "right"; g.fillText(String(+v.toFixed(3)), L - 4, y + 4);
 		}
-		for (let i = 0; i <= 4; i++) {
-			const v = (xMax / 4) * i;
+		for (const v of timeTicks(xMax)) {
 			g.textAlign = "center"; g.fillText(xLabel(v), X(v), h - 8);
 		}
 		g.strokeStyle = "#9aa4af";
@@ -178,7 +177,7 @@ export class Dashboard {
 		return { X, Y };
 	}
 
-	private lineChart(series: Series[], step: boolean): HTMLElement {
+	private lineChart(series: Series[]): HTMLElement {
 		const [c, g, w, h] = this.canvas();
 		const xMax = Math.max(1, ...series.flatMap(s => s.pts.map(p => p[0])));
 		const yMax = niceMax(Math.max(1, ...series.flatMap(s => s.pts.map(p => p[1]))));
@@ -191,7 +190,7 @@ export class Dashboard {
 			s.pts.forEach(([x, y], k) => {
 				if (k === 0) g.moveTo(X(x), Y(y));
 				else {
-					if (step) g.lineTo(X(x), Y(s.pts[k - 1][1]));
+					g.lineTo(X(x), Y(s.pts[k - 1][1]));
 					g.lineTo(X(x), Y(y));
 				}
 			});
@@ -210,10 +209,10 @@ export class Dashboard {
 		const L = 44, R = 10, T = 10, B = 26;
 		const Y = (v: number) => h - B - (v / yMax) * (h - T - B);
 		g.strokeStyle = "#e3e8ed"; g.fillStyle = "#5b6570";
-		for (let i = 0; i <= 4; i++) {
-			const v = (yMax / 4) * i, y = Y(v);
+		for (const v of ticks(yMax)) {
+			const y = Y(v);
 			g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
-			g.textAlign = "right"; g.fillText(Number.isInteger(v) ? String(v) : v.toFixed(1), L - 4, y + 4);
+			g.textAlign = "right"; g.fillText(String(+v.toFixed(3)), L - 4, y + 4);
 		}
 		const bw = (w - L - R) / vals.length;
 		vals.forEach(([name, v], i) => {
@@ -228,14 +227,29 @@ export class Dashboard {
 	}
 }
 
+/** 0 から max まで、切りのよい間隔で 3〜6 本 */
+export function ticks(max: number, steps: (rough: number) => number = roundStep): number[] {
+	const d = steps(max / 5);
+	return Array.from({ length: Math.floor(max / d + 1e-9) + 1 }, (_, i) => i * d);
+}
+function roundStep(rough: number): number {
+	const p = Math.pow(10, Math.floor(Math.log10(rough)));
+	return p * ([1, 2, 5].find(m => rough <= m * p * 1.0001) ?? 10);
+}
+/** 秒の目盛り。60 や 24 で割り切れる間隔にする */
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+export const timeTicks = (max: number): number[] =>
+	ticks(max, rough => TIME_STEPS.find(d => d >= rough) ?? 86400 * roundStep(rough / 86400));
+/** 縦の上の端。個数を描く図でも、目盛りが端数にならない値にする */
 function niceMax(v: number): number {
-	const p = Math.pow(10, Math.floor(Math.log10(v)));
-	for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
-	return 10 * p;
+	const d = Math.max(roundStep(v / 5), v <= 5 && Number.isInteger(v) ? 1 : 0);
+	return Math.ceil(v / d - 1e-9) * d;
 }
 
-function fmtAxisTime(v: number, max: number): string {
-	if (max >= 7200) return `${(v / 3600).toFixed(1)}h`;
-	if (max >= 120) return `${(v / 60).toFixed(0)}m`;
-	return `${v.toFixed(0)}s`;
+export function fmtAxisTime(v: number, max: number): string {
+	const n = (x: number) => String(+x.toFixed(2));
+	if (max >= 5 * 86400) return t("{0}d", n(v / 86400));
+	if (max >= 7200) return `${n(v / 3600)}h`;
+	if (max >= 120) return `${n(v / 60)}m`;
+	return `${n(v)}s`;
 }

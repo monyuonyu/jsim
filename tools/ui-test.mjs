@@ -18,7 +18,10 @@ const drop = async (label, fx, fy) => {
 	await item.dragTo(p.locator("#view"), { targetPosition: { x: view.width * fx, y: view.height * fy } });
 	await p.waitForTimeout(200);
 };
+ok("空の時は、まん中に始め方が出る", await p.locator(".start-card").isVisible());
+ok("AI を使えない所では、頼む欄を出さない", !(await p.locator("#aibar").isVisible()));
 await drop("ソース", 0.3, 0.5);
+ok("部品を置くと、始め方は消える", !(await p.locator(".start-card").isVisible()));
 await drop("プロセッサ", 0.5, 0.5);
 await drop("シンク", 0.7, 0.5);
 ok("ライブラリからドラッグで 3 つ置ける", await count() === 3);

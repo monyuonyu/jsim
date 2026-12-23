@@ -265,5 +265,16 @@
 	"Could not read {0}: {1}": "{0} を読めませんでした: {1}",
 	"The model is too large to carry over. Save it, change the language, and open it again.": "モデルが大きくて持ち越せません。保存してから言葉を変え、開き直してください。",
 	"The file was not saved.": "ファイルは保存されませんでした。",
-	"3D graphics have stopped. Save the model and reopen it.": "3Dの描画が止まりました。モデルを保存して、開き直してください。"
+	"3D graphics have stopped. Save the model and reopen it.": "3Dの描画が止まりました。モデルを保存して、開き直してください。",
+	"What happens if items arrive 20% more often at {0}?": "{0}に来る量が2割増えたらどうなる？",
+	"How long do items wait in {0}?": "{0}で品物はどれくらい待っている？",
+	"How many places does {0} need?": "{0}の置き場はいくつ要る？",
+	"How many items an hour reach {0}?": "{0}には1時間に何個届く？",
+	"What limits the number reaching {0}?": "{0}に届く数を決めているのはどこ？",
+	"Start with a model that moves": "動く見本から始める",
+	"Or drag parts from the left into the view. To connect two parts, hold A and drag from one to the other.": "左の部品を画面に引き込んで、一から作ることもできます。部品どうしは、Aキーを押しながらドラッグするとつながります。",
+	"Basic line": "基本のライン",
+	"Arrive, wait, two machines, conveyor, exit": "到着 → 待つ → 機械2台 → コンベヤ → 出口",
+	"Warehouse": "倉庫",
+	"Receiving, inspection, packing and shipping": "入荷・検品・梱包・出荷"
 }

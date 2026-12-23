@@ -156,7 +156,7 @@ async function launch() {
 	// 既定の速さ（約 10 倍）で早く着くように、短くしてから流す
 	await tbStop.fill("0.0005"); await tbStop.press("Enter"); await sleep(200);
 	await h.w.locator(".tb-btn[title='実行']").click();
-	await sleep(2500);
+	await h.w.waitForFunction(() => window.jsim.engine.state !== "running", null, { timeout: 60000 }).catch(() => {});   // 混んだ機械でも、止まるまで待つ
 	const s = await h.w.evaluate(() => ({ st: window.jsim.engine.state, t: window.jsim.engine.simTime() }));
 	ok("停止時間に達したら実行ボタンは押せない", s.st === "paused" && await h.w.locator(".tb-btn[title='実行']").isDisabled(), JSON.stringify(s));
 	await h.w.keyboard.press(" "); await sleep(300);

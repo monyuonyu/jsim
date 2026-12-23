@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (k, v) => { const i = process.argv.indexOf("--" + k); return i < 0 ? v : process.argv[i + 1]; };
+if (!arg("models")) { console.error("例題の場所を --models で渡してください（JaamSim のソースの src/main/resources/resources/examples）"); process.exit(2); }
 const J = resolve(arg("java", process.env.JAAMSIM_CLASSES ?? "")), jars = resolve(arg("jars", process.env.JAAMSIM_JARS ?? "")), src = resolve(arg("models"));
 const out = resolve(arg("out", "/tmp/jsim-verify")), only = arg("only", ""), limit = Number(arg("limit", "600")), jobs = Number(arg("jobs", "2"));
 mkdirSync(out, { recursive: true });

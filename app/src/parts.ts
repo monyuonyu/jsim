@@ -109,7 +109,7 @@ export function buildShape(id: string, sx: number, sy: number, sz: number, color
 		case "resource": case "resunit": case "pool": {
 			// 作業者: 靴・ズボン・反射ベスト・ヘルメット
 			const h = Math.max(sz, 1.65) / 1.7, v = hex(color);
-			const q = (x: Part): Part => ({ ...x, s: x.s.map(a => a * h) as Vec3, at: x.at!.map(a => a * h) as Vec3 });
+			const q = (x: Part): Part => ({ ...x, s: x.s!.map(a => a * h) as Vec3, at: x.at!.map(a => a * h) as Vec3 });
 			for (const y of [-1, 1]) {
 				p.push(q({ k: "capsule", s: [0.17, 0.17, 0.86], at: [0, y * 0.1, 0.46], c: "#27364f", m: "cloth" }));
 				p.push(q(box([0.28, 0.12, 0.09], [0.04, y * 0.1, 0.045], "#22252a")));

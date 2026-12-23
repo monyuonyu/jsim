@@ -66,12 +66,21 @@ aiChat.onBusy = b => {
 	else if (n !== countBefore && !view.walking) view.fit();  // AI が部品を増やした・減らしたら、全体を見せる
 };
 aiChat.selected = () => [...view.selection].map(e => e.getName());
+let aiHere = true;
+aiChat.onUnavailable = () => { aiHere = false; tb.ai?.nextElementSibling?.remove(); tb.ai?.remove(); showRight("props"); };
 /** 頼みごとの例。何も無い・部品を選んでいる・流した後、で変える */
 aiChat.suggest = (): Suggest[] => {
 	const s = (k: string, ...a: string[]) => ({ label: t(k, ...a), ask: t(k, ...a) });
 	const sel = [...view.selection], n = ops.visibleObjects().length;
 	if (n === 0) return [s("Build a line: receiving, inspection, packing, shipping"), s("Build a parcel sorting line with 3 exits"), s("What can you do?")];
-	if (sel.length === 1) return [s("What happens if {0} becomes 20% faster?", sel[0].getName()), s("Add one more {0} in parallel", sel[0].getName()), s("Explain what {0} does", sel[0].getName())];
+	if (sel.length === 1) { // 部品の役目に合う頼みごとだけを出す
+		const name = sel[0].getName(), id = ops.defOf(sel[0])?.id ?? "", explain = s("Explain what {0} does", name);
+		if (id === "source") return [s("What happens if items arrive 20% more often at {0}?", name), explain];
+		if (id === "queue") return [s("How long do items wait in {0}?", name), s("How many places does {0} need?", name), explain];
+		if (id === "sink") return [s("How many items an hour reach {0}?", name), s("What limits the number reaching {0}?", name), explain];
+		if (ops.defOf(sel[0])?.props.some(p => p.key === "ServiceTime")) return [s("What happens if {0} becomes 20% faster?", name), s("Add one more {0} in parallel", name), explain];
+		return [explain];
+	}
 	return [s("Find the bottleneck"), s("Suggest an improvement and check it with an experiment"), s("Explain this model")];
 };
 
@@ -259,7 +268,7 @@ function buildToolbar(): void {
 	bar.append(g2);
 	const g3 = document.createElement("div");
 	g3.className = "tb-group";
-	g3.innerHTML = `<span></span><input type="range" min="0" max="100" value="33"><span class="tb-speed"></span>`;
+	g3.innerHTML = `<span></span><input type="range" min="0" max="100" value="33.333" step="any"><span class="tb-speed"></span>`;
 	(g3.children[0] as HTMLElement).textContent = t("Run Speed:");
 	const slider = g3.children[1] as HTMLInputElement;
 	speedEl = g3.children[2] as HTMLElement;
@@ -271,7 +280,7 @@ function buildToolbar(): void {
 }
 
 function fmtSpeed(v: number): string {
-	return v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+	return "×" + (v >= 100 ? Number(v.toPrecision(2)).toLocaleString() : String(+v.toPrecision(2)));
 }
 
 function fmtTime(s: number): string {
@@ -564,7 +573,7 @@ view.onSelect = sel => {
 	props.show(sel);
 	$("app").classList.toggle("has-selection", sel.length > 0);
 	// 部品を選んだら設定、離したら AI。AI が動いている間は、やり取りを見せたままにする
-	if (!aiChat.busy) { if (sel.length > 0) showRight("props"); else if (!$("app").classList.contains("ai-open")) showRight("ai"); }
+	if (!aiChat.busy) { if (sel.length > 0 || !aiHere) showRight("props"); else if (!$("app").classList.contains("ai-open")) showRight("ai"); }
 	aiChat.refresh();
 };
 ops.assets.onReady = () => { view.rebuild(); view.fit(); };
@@ -689,7 +698,30 @@ function syncStopTime(): void {
 	stopEl.value = engine.stopTime === null ? "" : String(engine.stopTime / 3600);
 }
 
+/** 何も無い時に、まん中に出す始め方 */
+const start = document.createElement("div");
+start.className = "start-card";
+function buildStart(): void {
+	const title = document.createElement("div"), how = document.createElement("p"), row = document.createElement("div");
+	title.className = "start-title";
+	title.textContent = t("Start with a model that moves");
+	how.textContent = t("Or drag parts from the left into the view. To connect two parts, hold A and drag from one to the other.");
+	const pick = (label: string, about: string, run: () => Promise<void>) => {
+		const b = document.createElement("button"), name = document.createElement("b"), text = document.createElement("span");
+		name.textContent = label; text.textContent = about;
+		b.append(name, text);
+		b.onclick = () => void run();
+		row.append(b);
+	};
+	pick(t("Basic line"), t("Arrive, wait, two machines, conveyor, exit"), sampleModel);
+	pick(t("Warehouse"), t("Receiving, inspection, packing and shipping"), warehouseSample);
+	row.className = "start-row";
+	start.append(title, row, how);
+	$("view").append(start);
+}
+
 function updateButtons(): void {
+	start.hidden = ops.visibleObjects().length > 0;
 	const s = engine.state;
 	const dirty = isDirty();
 	document.title = (dirty ? "* " : "") + (fileName ? fileName + " - " : "") + t("jsim - Simulation");
@@ -757,6 +789,7 @@ function afterRestore(was: string): void {
 buildMenus();
 buildToolbar();
 buildLibrary();
+buildStart();
 props.show([]);
 updateButtons();
 aiChat.refresh();
