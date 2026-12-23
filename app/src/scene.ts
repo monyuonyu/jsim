@@ -29,6 +29,16 @@ interface Visual {
 	label: HTMLElement;
 	key: string;         // 形を作り直すかの目安（大きさ・点）
 }
+/** 床の点が、部品の上（まわり 0.15 m も含む）にあるか */
+function covers(v: Visual, x: number, y: number): boolean {
+	const c = Math.cos(v.rz), s = Math.sin(v.rz), dx = x - v.p[0], dy = y - v.p[1];
+	return Math.abs(dx * c + dy * s) < v.size[0] / 2 + 0.15 && Math.abs(dy * c - dx * s) < v.size[1] / 2 + 0.15;
+}
+/** 名札の後ろに、中にある品物の数を出す（0 なら出さない） */
+function setCount(label: HTMLElement, n: number): void {
+	const badge = label.querySelector("b"), text = n > 0 ? String(n) : "";
+	if (badge !== null && badge.textContent !== text) badge.textContent = text;
+}
 interface Item { thing: DrawItem["e"]; p: Vec3; rz: number; key: string }
 
 const STATE_COLORS: Record<string, string> = {
@@ -61,6 +71,8 @@ export class ModelView {
 	readonly canvas = document.createElement("canvas");
 	readonly renderer: Renderer;
 	private readonly labels = document.createElement("div");
+	private labelLayout = "";
+	private readonly labelOnTop = new Set<Visual>();
 	private target: Vec3 = [0, 0, 0];
 	private radius = 22;
 	private theta = 0;              // 横の角度（0 = 手前（-y）から見る）
@@ -199,6 +211,7 @@ export class ModelView {
 				this.visuals.set(ent, v);
 			}
 			v.label.textContent = ent.getName();
+			v.label.append(document.createElement("b"));
 			v.p = [p0.x, p0.y, 0];
 			v.rz = pts.length >= 2 ? 0 : ent.getOrientation().z;  // コンベヤは点がもう回っている
 		}
@@ -317,7 +330,7 @@ export class ModelView {
 					m.p = [v.p[0] + lx * c - ly * s, v.p[1] + lx * s + ly * c, v.shape.top + h / 2 + Math.floor(i / (cols * rows)) * h];
 					m.rz = v.rz;
 				});
-				v.label.textContent = list.length > 0 ? `${ent.getName()}  ${list.length}` : ent.getName();
+				setCount(v.label, list.length);
 			}
 			else if (active && id !== "conveyor" && id !== "delay" && id !== "sink") {
 				// 処理中の品物（出力 obj）は、部品の上に載せる（JaamSim のモデルは処理の位置が床の高さのことが多い）
@@ -371,14 +384,30 @@ export class ModelView {
 		this.renderer.setQuality(QUALITY[level]);
 	}
 
+	/** 部品の、near の向きのすぐ外の床 */
+	private beside(v: Visual, near: number[]): [number, number] {
+		const c = Math.cos(v.rz), s = Math.sin(v.rz), ax = Math.abs(near[0] * c + near[1] * s), ay = Math.abs(near[1] * c - near[0] * s);
+		const edge = Math.min(v.size[0] / 2 / Math.max(ax, 1e-6), v.size[1] / 2 / Math.max(ay, 1e-6)) + 0.35;
+		return [v.p[0] + near[0] * edge, v.p[1] + near[1] * edge];
+	}
+
 	private placeLabels(cam: View): void {
 		const w = this.host.clientWidth, h = this.host.clientHeight;
 		// 上から見る時は、部品の手前（見ている側）の床に置く
-		const flat = Math.hypot(cam.dir[0], cam.dir[1]), near = flat > 1e-3 ? [-cam.dir[0] / flat, -cam.dir[1] / flat] : [0, -1];
+		const flat = Math.hypot(cam.dir[0], cam.dir[1]), turn = Math.round(Math.atan2(-cam.dir[1], -cam.dir[0]) * 18 / Math.PI) * Math.PI / 18;
+		const near = flat > 1e-3 ? [Math.cos(turn), Math.sin(turn)] : [0, -1];
+		const all = [...this.visuals.values()], layout = [near, ...all.map(v => [v.p, v.rz, v.size])].join();
+		if (layout !== this.labelLayout) { // 手前の床がほかの部品に掛かる時は、部品の上に出す（向きを 10 度ごとに見直す）
+			this.labelLayout = layout;
+			this.labelOnTop.clear();
+			for (const v of all) {
+				const [x, y] = this.beside(v, near);
+				if (all.some(o => o !== v && covers(o, x, y))) this.labelOnTop.add(v);
+			}
+		}
 		for (const v of this.visuals.values()) {
-			const c = Math.cos(v.rz), s = Math.sin(v.rz), ax = Math.abs(near[0] * c + near[1] * s), ay = Math.abs(near[1] * c - near[0] * s);
-			const edge = Math.min(v.size[0] / 2 / Math.max(ax, 1e-6), v.size[1] / 2 / Math.max(ay, 1e-6)) + 0.35;
-			const at: Vec3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)] : [v.p[0] + near[0] * edge, v.p[1] + near[1] * edge, 0];
+			const at: Vec3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
+				: this.labelOnTop.has(v) ? [v.p[0], v.p[1], v.shape.top + 0.3] : [...this.beside(v, near), 0];
 			const q = this.renderer.project(at);
 			const far = Math.hypot(at[0] - cam.eye[0], at[1] - cam.eye[1], at[2] - cam.eye[2]) > (this.walker !== null ? 14 : 150);
 			const show = q !== null && !far && q[0] > -80 && q[0] < w + 80 && q[1] > -20 && q[1] < h + 20;
