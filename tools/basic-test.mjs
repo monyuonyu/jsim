@@ -45,7 +45,7 @@ async function launch() {
 	const names = () => w.evaluate(() => window.jsim.ops.visibleObjects().map(e => e.getName()));
 	const within = (p, ms) => Promise.race([p, sleep(ms).then(() => false)]);
 	const close = async () => { await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await sleep(800); };
-	const kill = async () => { if (!(await within(closed, 1))) app.process().kill(); };
+	const kill = async () => { if (!(await within(closed, 1))) { app.process().kill("SIGKILL"); await closed; } };   // 弱い閉じ方だと「保存しますか」で残り、次の窓が遅くなる
 	/** 部品の画面の上の位置 */
 	const screenOf = n => w.evaluate(n => {
 		const j = window.jsim, v = j.view, p = j.ops.find(n).getPosition();
@@ -182,6 +182,17 @@ async function launch() {
 	await h.drop("ソース", 0.6, 0.5);
 	const proto = await h.w.evaluate(() => { const o = window.jsim.ops; const s = o.find("ソース1"); return o.engine.getInputString(s, "PrototypeEntity"); });
 	ok("名前が Box の部品を品物にしない", proto !== "Box" && proto !== "", proto);
+	await h.kill();
+}
+// 14. 報告書: 名前を付けて保存され、いつものブラウザで開く
+{
+	const h = await launch(), out = path.join(tmp, "報告書.html");
+	await h.menu(1, "サンプルモデルを開く");
+	await h.app.evaluate(({ shell }) => { shell.openPath = async p => { globalThis.__shown = p; return ""; }; });
+	await h.set("__savePath", out);
+	await h.menu(4, "報告書を作る");
+	for (let i = 0; i < 300 && await h.g("__shown") === undefined; i++) await sleep(200);
+	ok("報告書を保存して、ブラウザで開く", await h.g("__shown") === out && /分かったこと/.test(fs.readFileSync(out, "utf8")), String(await h.g("__shown")));
 	await h.kill();
 }
 console.log(ng === 0 ? "すべて OK" : `NG ${ng} 件`);

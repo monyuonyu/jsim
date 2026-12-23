@@ -433,8 +433,9 @@ export class ModelView {
 			[this.theta, this.phi] = [0.6, 0.95];
 			this.fit();
 			this.drawn = [];
-			// 影や灯りは、続けて描くほどきれいになる
-			for (let i = 0, t0 = performance.now(); i < 3 || (i < SETTLE && performance.now() - t0 < 800); i++) this.render();
+			// 影や灯りは、続けて描くほどきれいになる。描き終わりを毎回待って、遅い PC でも長く止めない
+			const { gl } = this.renderer, wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+			for (let i = 0, t0 = performance.now(); i < SETTLE && performance.now() - t0 < 800; i++) { this.render(); wait(); }
 			const out = document.createElement("canvas"), box = this.host.getBoundingClientRect();
 			[out.width, out.height] = [width, height];
 			const g = out.getContext("2d")!;
