@@ -1,7 +1,7 @@
 // JaamSim の .cfg を画面で開いて少し流し、/tmp/ex.png に撮る: node tools/open-example.mjs 例題.cfg（開発用のサーバーが 5199 で動いていること）
-import { chromium } from "playwright-core";
+import { launch } from "./browser.mjs";
 import { readFileSync } from "node:fs";
-const b = await chromium.launch({ executablePath: process.env.HOME + "/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const b = await launch();
 const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
 p.on("pageerror", e => console.log("[pageerror]", e.message));
 await p.goto("http://localhost:5199/?lang=ja");

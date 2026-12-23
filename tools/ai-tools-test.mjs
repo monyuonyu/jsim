@@ -1,8 +1,8 @@
 // AI チャットの道具（app/src/ai-tools.ts）の試験。AI を通さずに道具を直接呼ぶ: node tools/ai-tools-test.mjs [URL]
 // 開発用のサーバー（npm run dev、5199）が動いていること
-import { chromium } from "playwright-core";
+import { launch } from "./browser.mjs";
 const url = process.argv[2] ?? "http://localhost:5199/?lang=ja";
-const b = await chromium.launch({ executablePath: process.env.HOME + "/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const b = await launch();
 const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
 p.on("pageerror", e => console.log("[pageerror]", e.message));
 await p.goto(url);

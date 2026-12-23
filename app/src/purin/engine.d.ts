@@ -12,8 +12,11 @@ export interface Thing { id?: number; parts: Part[] }
 export interface DrawItem { e: Thing; p: V3; q: Quat; sel?: boolean }
 export interface View { eye: V3; dir: V3; fov?: number; ta?: number; near?: number; far?: number }
 export interface Body { e: Thing; lo: V3; hi: V3 }
+/** 描く細かさ。shadow: 影の絵の大きさ、msaa: ふちを滑らかにする回数、post: すき間の暗がりと光のにじみ、low: 材質の模様を省く */
+export interface Quality { shadow?: number; msaa?: number; post?: boolean; low?: boolean }
 export class Renderer {
-	constructor(canvas: HTMLCanvasElement, opt?: { shadow?: number });
+	constructor(canvas: HTMLCanvasElement, opt?: Quality);
+	quality(q: Quality): void;
 	readonly gl: WebGL2RenderingContext;
 	scale: number;
 	draw(list: DrawItem[], view: View, set: { sky?: string; range?: number; fog?: number }, opt?: { grid?: boolean; focus?: V3 | null }): void;

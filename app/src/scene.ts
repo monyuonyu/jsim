@@ -37,6 +37,15 @@ const STATE_COLORS: Record<string, string> = {
 };
 const FOV = 40 * Math.PI / 180;
 
+/** 描く細かさの段。遅い PC では、見た目が変わりにくい物から順に下げる。scale は画面の点に対する倍率（の上限） */
+const QUALITY = [
+	{ shadow: 4096, msaa: 4, post: true, low: false, scale: 1.75 },
+	{ shadow: 2048, msaa: 4, post: true, low: false, scale: 1 },
+	{ shadow: 2048, msaa: 0, post: false, low: true, scale: 1 },
+	{ shadow: 1024, msaa: 0, post: false, low: true, scale: 0.7 },
+	{ shadow: 1024, msaa: 0, post: false, low: true, scale: 0.5 },
+];
+
 export class ModelView {
 	readonly canvas = document.createElement("canvas");
 	readonly renderer: Renderer;
@@ -64,6 +73,9 @@ export class ModelView {
 	private readonly pad = document.createElement("div");
 	private lastFrame = 0;
 	private slow = 0;
+	private level = 0;              // QUALITY の段
+	private drawn: unknown[] = [];  // 前に描いた時の中身（同じなら描かない）
+	private idle = true;            // 前のコマは描かなかった
 
 	onSelect: (sel: Entity[]) => void = () => {};
 	onDrop: (defId: string, x: number, y: number) => void = () => {};
@@ -75,7 +87,11 @@ export class ModelView {
 
 	constructor(readonly host: HTMLElement, readonly ops: ModelOps) {
 		host.appendChild(this.canvas);
-		this.renderer = new PE.Renderer(this.canvas, { shadow: 4096 });
+		this.renderer = new PE.Renderer(this.canvas, QUALITY[0]);
+		// GPU が無く CPU で描いている時は、はじめから軽くする
+		const gl = this.renderer.gl, info = gl.getExtension("WEBGL_debug_renderer_info");
+		if (info !== null && /swiftshader|llvmpipe|basic render/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)))) this.setQuality(3);
+		this.canvas.addEventListener("webglcontextrestored", () => { this.drawn = []; this.setQuality(this.level); });
 		this.labels.className = "labels";
 		host.appendChild(this.labels);
 		this.pad.className = "walk-pad";
@@ -307,10 +323,10 @@ export class ModelView {
 
 	render(): void {
 		const now = performance.now(), dt = clamp((now - this.lastFrame) / 1000, 0, 0.05);
-		// 遅い PC では、細かさを少しずつ下げる
-		if (this.lastFrame > 0 && now - this.lastFrame < 250) {
-			this.slow = Math.max(0, this.slow + (now - this.lastFrame > 28 ? 1 : -0.6));
-			if (this.slow > 50 && this.renderer.scale > 0.6) { this.renderer.scale *= 0.84; this.slow = 0; }
+		// 遅い PC では、細かさを 1 段ずつ下げる（続けて描いたコマの間だけを見る。タブを離れていた間は数えない）
+		if (!this.idle && now - this.lastFrame < 5000) {
+			this.slow = Math.max(0, this.slow + (now - this.lastFrame > 200 ? 20 : now - this.lastFrame > 28 ? 1 : -0.6));
+			if (this.slow > 50 && this.level < QUALITY.length - 1) this.setQuality(this.level + 1);
 		}
 		this.lastFrame = now;
 		if (this.host.clientWidth < 2 || this.host.clientHeight < 2) return;  // ほかのタブを見ている
@@ -323,8 +339,22 @@ export class ModelView {
 		for (const m of this.items.values()) list.push({ e: m.thing, p: m.p, q: turnZ(m.rz) });
 		const cam = this.camera();
 		const focus: V3 = walking ? [cam.eye[0] + cam.dir[0] * 9, cam.eye[1] + cam.dir[1] * 9, 0] : this.target;
+		// 何も変わっていなければ描かない（止まっている間も描き続けると、ノート PC の電池と熱の無駄になる）
+		const seen: unknown[] = [this.renderer.scale, this.level, this.host.clientWidth, this.host.clientHeight, devicePixelRatio, walking, ...cam.eye, ...cam.dir];
+		for (const it of list) seen.push(it.e, it.e.parts, it.sel, ...it.p, ...it.q);
+		for (const v of this.visuals.values()) seen.push(v.shape.lamp?.c, v.label.textContent);
+		this.idle = seen.length === this.drawn.length && seen.every((x, k) => x === this.drawn[k]);
+		if (this.idle) return;
+		this.drawn = seen;
 		this.renderer.draw(list, cam, { sky: "factory", range: walking ? 16 : clamp(this.radius * 0.95, 9, 90), fog: walking ? 0.002 : 0 }, { focus });
 		this.placeLabels(cam);
+	}
+
+	private setQuality(level: number): void {
+		this.level = level;
+		this.slow = 0;
+		this.renderer.scale = Math.min(devicePixelRatio || 1, QUALITY[level].scale);
+		this.renderer.quality(QUALITY[level]);
 	}
 
 	private placeLabels(cam: View): void {

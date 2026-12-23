@@ -165,6 +165,9 @@ float fbm(vec3 p){return .5*vn(p)+.27*vn(p*2.03+7.1)+.15*vn(p*4.1+3.3)+.08*vn(p*
 float px;
 vec2 uvb(vec3 l,vec3 n){vec3 a=abs(n);return a.z>a.x&&a.z>a.y?l.xy:a.x>a.y?l.yz:l.xz;}
 void main(){vec3 v=normalize(eye-P),n=normalize(N);if(dot(n,v)<0.)n=-n;float d=length(eye-P);px=d*.0012/max(.2,dot(n,v));vec3 al=C.rgb,l=L;float ro=C.a,me=0.,hh=0.,gl=0.,alp=1.;int m=int(M.x+.5);float sd=M.y;vec3 f0=vec3(.04);
+#ifdef LOW
+ if(m==4){me=1.;ro=.3;f0=al;}else if(m==8)gl=1.;else if(m==9||m==11)ro=.1;else if(m==10){alp=.16;ro=.03;}else if(m==3||m==5||m==6||m==7)ro=.85;
+#else
  if(m==1){l=tx>.5?l.yzx:l;vec3 t=(abs(LN.z)>.9||true)?l+vec3(sd*37.,(sd-.5)*.3,.07+sd*.2):l;float w=fbm(vec3(t.x*1.5,t.y*6.,t.z*6.)),R=length(t.yz)+w*.07+.008*vn(vec3(t.x*4.,t.yz*26.)),g=fract(R*46.),q=g<.8?pow(g/.8,2.):1.-(g-.8)/.2;q=mix(.45,q,ss(.5,.1,px*46.));float f=mix(.5,vn(vec3(t.x*22.,t.yz*600.)),ss(.9,.2,px*500.));al*=mix(1.18,.62,q*.75)*(.86+.26*f);ro=.34+.2*w;hh=.0003*q+.0002*f;}
  else if(m==2){vec2 u=uvb(l,LN)/.3+.5*step(0.,sd-2.),c=floor(u),f=abs(fract(u)-.5);float e=max(f.x,f.y),g=ss(.485,.47,e);al=mix(vec3(.32,.30,.27),al*(.88+.2*h1(vec3(c,3.+sd))),g);ro=mix(.8,.12,g);hh=.002*g;}
  else if(m==3){float q=fbm(P*3.),r=vn(P*60.);al*=.78+.34*q+.1*(r-.5);ro=.72+.2*q;hh=.0014*fbm(P*14.)+.0003*r;}
@@ -176,8 +179,15 @@ void main(){vec3 v=normalize(eye-P),n=normalize(N);if(dot(n,v)<0.)n=-n;float d=l
  else if(m==9){float q=fbm(P*vec3(2.4,2.4,2.)+1.5*fbm(P*3.)),k=exp(-abs(q-.5)*55.);al=mix(al,al*vec3(.45,.43,.42),k*.7);ro=.1;}
  else if(m==10){alp=.16;ro=.03;}else if(m==11){al*=.7+.5*fbm(P*9.);ro=.06;}
  if(hh!=0.){vec3 dx=dFdx(P),dy=dFdy(P),r1=cross(dy,n),r2=cross(n,dx);float D=dot(dx,r1);if(abs(D)>1e-14){vec3 g=(r1*dFdx(hh)+r2*dFdy(hh))/D;g*=min(1.,.6/max(length(g),1e-4))*ss(.05,.004,px);n=normalize(n-g);}}
+#endif
  float nv=max(dot(n,v),.02),nl=dot(n,sun),S=0.;vec4 q=svp*vec4(P+normalize(N)*.012,1);q.xyz=q.xyz*.5+.5;
- if(nl>0.){if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.&&q.z<1.){float an=h1(vec3(gl_FragCoord.xy,1.))*6.28;mat2 R=mat2(cos(an),sin(an),-sin(an),cos(an));for(int i=0;i<8;i++){float k=sqrt((float(i)+.5)/8.),a=float(i)*2.4;S+=texture(sh,vec3(q.xy+R*vec2(cos(a),sin(a))*k*.0014,q.z-.0006));}S/=8.;}else S=1.;}
+ if(nl>0.){if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.&&q.z<1.){
+#ifdef LOW
+S=texture(sh,vec3(q.xy,q.z-.0006));}
+#else
+float an=h1(vec3(gl_FragCoord.xy,1.))*6.28;mat2 R=mat2(cos(an),sin(an),-sin(an),cos(an));for(int i=0;i<8;i++){float k=sqrt((float(i)+.5)/8.),a=float(i)*2.4;S+=texture(sh,vec3(q.xy+R*vec2(cos(a),sin(a))*k*.0014,q.z-.0006));}S/=8.;}
+#endif
+else S=1.;}
  vec3 amb=mix(mix(gnd,hor,.35),mix(hor,top,.5),n.z*.5+.5)*(.62+.38*n.z*.5)+sc*.035;vec3 dif=al*(1.-me)*(amb+sc*S*max(nl,0.)*.32);
  vec4 k=ro*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);float a4=min(k.x*k.x,exp2(-9.28*nv))*k.x+k.y;vec2 ab=vec2(-1.04,1.04)*a4+k.zw;vec3 rf=reflect(-v,n);vec3 F=f0*ab.x+ab.y;vec3 sp=env(rf,ro)*F*(1.-.35*ro);
  if(nl>0.){vec3 h=normalize(v+sun);float nh=max(dot(n,h),0.),a=max(ro*ro,.006),w=nh*nh*(a*a-1.)+1.;sp+=min((f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.))*a*a/(3.14*w*w)/(4.*max(nl,.15)*max(nv,.15))*nl*S*sc,vec3(14.));}
@@ -205,11 +215,15 @@ class Renderer{
   constructor(cv,opt={}){this.cv=cv;const gl=this.gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!gl)throw Error('webgl2');this.opt=opt;this.scale=Math.min(devicePixelRatio||1,1.75);
     // GPU が切れた時（スリープ明け・ドライバーの再起動・リモートデスクトップなど）は、戻ったら GPU の中の物を全部作り直す
     cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',()=>{try{this.init()}catch(e){if(!gl.isContextLost())throw e}});this.init()}
-  init(){const gl=this.gl,opt=this.opt;this.W=this.HH=0;this.res=[];if(!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float'))throw Error('hdr');
+  init(){const gl=this.gl,opt=this.opt;this.W=this.HH=0;this.res=[];this.ts=null;if(!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float'))throw Error('hdr');
     const pg=(v,f)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const q=gl.createShader(t);gl.shaderSource(q,s);gl.compileShader(q);if(!gl.getShaderParameter(q,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(q));gl.attachShader(p,q)}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(p,i).name.replace('[0]','');u[a]=gl.getUniformLocation(p,a)}return{p,u}};
-    this.pm=pg(VS,FS);this.pd=pg(VD,FD);this.pb=pg(VQ,FB);this.pa=pg(VQ,FA);this.pg=pg(VQ,FG);this.pt=pg(VQ,FT);this.none=gl.createVertexArray();this.mesh=new Map();
+    this.pms=[0,1].map(l=>()=>pg(VS,l?FS.replace('es\n','es\n#define LOW\n'):FS));this.pm=this.pms[opt.low?1:0]();this.pd=pg(VD,FD);this.pb=pg(VQ,FB);this.pa=pg(VQ,FA);this.pg=pg(VQ,FG);this.pt=pg(VQ,FT);this.none=gl.createVertexArray();this.mesh=new Map();
     const t=this.nz=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,t);const a=new Uint8Array(32768);let s=12345;for(let i=0;i<a.length;i++){s=Math.imul(s^s>>>15,0x2c1b3c6d)+i|0;s^=s>>>12;a[i]=s>>>8}gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,32,32,32,0,gl.RED,gl.UNSIGNED_BYTE,a);this.par(gl.TEXTURE_3D,gl.LINEAR,gl.REPEAT);
-    const Z=this.Z=Math.min(opt.shadow||2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));this.ts=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.ts);gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,Z,Z);this.par(gl.TEXTURE_2D,gl.LINEAR,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);this.fs=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,this.fs);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,this.ts,0);gl.drawBuffers([gl.NONE])}
+    this.shadow(opt.shadow||2048)}
+  // 影の細かさ
+  shadow(n){const gl=this.gl;if(this.ts){gl.deleteTexture(this.ts);gl.deleteFramebuffer(this.fs)}const Z=this.Z=Math.min(n,gl.getParameter(gl.MAX_TEXTURE_SIZE));this.ts=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.ts);gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,Z,Z);this.par(gl.TEXTURE_2D,gl.LINEAR,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);this.fs=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,this.fs);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,this.ts,0);gl.drawBuffers([gl.NONE])}
+  // 細かさを変える: shadow = 影の絵の大きさ、msaa = ふちを滑らかにする回数、post = すき間の暗がりと光のにじみ、low = 材質の模様を省く
+  quality(q){Object.assign(this.opt,q);if(this.gl.isContextLost())return;if(q.shadow)this.shadow(q.shadow);if(q.low!==undefined){this.gl.deleteProgram(this.pm.p);this.pm=this.pms[q.low?1:0]()}this.W=this.HH=0}
   par(t,f,w){const gl=this.gl;for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(t,k,f);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].concat(t==gl.TEXTURE_3D?[gl.TEXTURE_WRAP_R]:[]))gl.texParameteri(t,k,w)}
   get(p){const k=p.k=='custom'?'c'+JSON.stringify(p.prof):p.k=='mesh'?p.mesh:p.k;let m=this.mesh.get(k);if(m)return m;const gl=this.gl;let v=[],ix=[];
     if(p.k=='mesh'){ // 外から読んだ形。pos は箱の中の割合、norm は向き（どちらも整数）
@@ -227,7 +241,7 @@ class Renderer{
   tgt(w,h,f,ty){const gl=this.gl,t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f||gl.RGBA16F,w,h);this.par(gl.TEXTURE_2D,f==gl.DEPTH_COMPONENT24?gl.NEAREST:gl.LINEAR,gl.CLAMP_TO_EDGE);return{t,w,h}}
   fb(c,d){const gl=this.gl,f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);if(c)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,c.t,0);if(d)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,d.t,0);return{f,t:c?.t,w:(c||d).w,h:(c||d).h}}
   size(w,h){const gl=this.gl;for(const x of this.res||[]){if(x.r)gl.deleteRenderbuffer(x.r);if(x.t)gl.deleteTexture(x.t);if(x.f)gl.deleteFramebuffer(x.f)}this.W=w;this.HH=h;this.cv.width=w;this.cv.height=h;const c=this.tgt(w,h),d=this.tgt(w,h,gl.DEPTH_COMPONENT24);this.main=this.fb(c,d);this.dep=d;const q=k=>this.fb(this.tgt(Math.max(2,w/k|0),Math.max(2,h/k|0)));this.aoT=this.fb(this.tgt(Math.max(2,w>>1),Math.max(2,h>>1),gl.RGBA8));this.b=[q(5),q(5),q(20),q(20)];
-    const S=Math.min(4,gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)?.[0]||0),ms=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,ms);const rs=[[gl.RGBA16F,gl.COLOR_ATTACHMENT0],[gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT]].map(([f,a])=>{const r=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,r);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,S,f,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,a,gl.RENDERBUFFER,r);return{r}});this.ms=ms;this.res=[{f:ms},...rs,this.main,{t:d.t},this.aoT,...this.b]}
+    const S=Math.min(this.opt.msaa??4,gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)?.[0]||0),ms=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,ms);const rs=[[gl.RGBA16F,gl.COLOR_ATTACHMENT0],[gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT]].map(([f,a])=>{const r=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,r);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,S,f,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,a,gl.RENDERBUFFER,r);return{r}});this.ms=ms;this.res=[{f:ms},...rs,this.main,{t:d.t},this.aoT,...this.b]}
   // list:[{e,p,q}] を view から描く
   draw(list,view,set,opt={}){const gl=this.gl,lost=gl.isContextLost(),cv=this.cv,w=Math.max(2,Math.round(cv.clientWidth*this.scale)),h=Math.max(2,Math.round(cv.clientHeight*this.scale));if(!lost&&(w!=this.W||h!=this.HH))this.size(w,h);const asp=w/h,sk=SKIES[set.sky]||SKIES.morning,sun=nrm(sk.sun);
     const ta=view.ta??Math.tan(view.fov/2)/(asp<1?Math.max(.72,Math.sqrt(asp)):1.12),f=nrm(view.dir),r=nrm(cross(f,Math.abs(f[2])>.999?[0,1,0]:[0,0,1])),u=cross(r,f),e=view.eye,N=view.near??.08,Zf=view.far??160;this.cam={eye:e,f,r:mul(r,ta*asp),u:mul(u,ta),ta,asp};
@@ -247,9 +261,10 @@ class Renderer{
     gl.useProgram(this.pm.p);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);each('tr',bx);gl.depthMask(true);gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.ms);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.main.f);gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
     gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(this.none);const q=(d,t)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,d.f);gl.viewport(0,0,d.w,d.h);if(t)gl.bindTexture(gl.TEXTURE_2D,t);gl.drawArrays(gl.TRIANGLES,0,3)};
+    if(this.opt.post===false)for(const[d,c]of[[this.aoT,1],[this.b[1],0],[this.b[3],0]]){gl.bindFramebuffer(gl.FRAMEBUFFER,d.f);gl.clearBufferfv(gl.COLOR,0,[c,c,c,1])}else{
     gl.useProgram(this.pa.p);gl.uniform1i(this.pa.u.dp,0);gl.uniform4f(this.pa.u.pr,ta*asp,ta,0,0);gl.uniform2f(this.pa.u.zz,N,Zf);q(this.aoT,this.dep.t);
-    gl.useProgram(this.pg.p);U=this.pg.u;gl.uniform1i(U.a,0);const[b1,b2,b3,b4]=this.b,bl=(s,d,x,y,k)=>{gl.uniform2f(U.dd,x,y);gl.uniform1f(U.first,k);q(d,s.t)};bl(this.main,b1,.8/b1.w,0,1);bl(b1,b2,0,1/b2.h,0);bl(b2,b3,1/b3.w,0,0);bl(b3,b4,0,1/b4.h,0);
-    gl.useProgram(this.pt.p);U=this.pt.u;[[this.main.t,'a'],[b2.t,'b'],[b4.t,'c2'],[this.aoT.t,'ao']].forEach(([t,k],i)=>{gl.activeTexture(gl.TEXTURE3+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(U[k],3+i)});gl.activeTexture(gl.TEXTURE0);gl.uniform1f(U.ex,sk.ex);gl.uniform1f(U.asp,asp);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);gl.drawArrays(gl.TRIANGLES,0,3)}
+    gl.useProgram(this.pg.p);U=this.pg.u;gl.uniform1i(U.a,0);const[b1,b2,b3,b4]=this.b,bl=(s,d,x,y,k)=>{gl.uniform2f(U.dd,x,y);gl.uniform1f(U.first,k);q(d,s.t)};bl(this.main,b1,.8/b1.w,0,1);bl(b1,b2,0,1/b2.h,0);bl(b2,b3,1/b3.w,0,0);bl(b3,b4,0,1/b4.h,0)}
+    gl.useProgram(this.pt.p);U=this.pt.u;[[this.main.t,'a'],[this.b[1].t,'b'],[this.b[3].t,'c2'],[this.aoT.t,'ao']].forEach(([t,k],i)=>{gl.activeTexture(gl.TEXTURE3+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(U[k],3+i)});gl.activeTexture(gl.TEXTURE0);gl.uniform1f(U.ex,sk.ex);gl.uniform1f(U.asp,asp);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);gl.drawArrays(gl.TRIANGLES,0,3)}
   ray(x,y){const c=this.cam,a=x/this.cv.clientWidth*2-1,b=1-y/this.cv.clientHeight*2;return{o:c.eye,d:nrm(add(add(c.f,mul(c.r,a)),mul(c.u,b)))}}
   project(p){const v=this.vp,w=v[3]*p[0]+v[7]*p[1]+v[11]*p[2]+v[15];if(w<=0)return null;return[((v[0]*p[0]+v[4]*p[1]+v[8]*p[2]+v[12])/w*.5+.5)*this.cv.clientWidth,(.5-(v[1]*p[0]+v[5]*p[1]+v[9]*p[2]+v[13])/w*.5)*this.cv.clientHeight]}
 }

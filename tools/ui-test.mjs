@@ -1,8 +1,8 @@
 // 画面の操作の試験（本物のマウスとキーで）: node tools/ui-test.mjs URL
 // ライブラリからドラッグで置く → A を押しながらドラッグでつなぐ → 実行して品物が流れる → Delete で消す
-import { chromium } from "playwright-core";
-const url = process.argv[2];
-const b = await chromium.launch({ executablePath: process.env.HOME + "/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+import { launch, URL_DEV } from "./browser.mjs";
+const url = process.argv[2] ?? URL_DEV;
+const b = await launch();
 const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
 p.on("pageerror", e => console.log("[pageerror]", e.message));
 await p.goto(url);
@@ -63,10 +63,9 @@ ok(`Ctrl+Y でやり直せる (${redone})`, redone[0] === after[0] && redone[1] 
 
 // 部品の今の画面の位置
 const screenOf = name => p.evaluate(n => {
-	const j = window.jsim; const e = j.ops.find(n); const pos = e.getPosition();
-	const v = new (j.view.camera.position.constructor)(pos.x, 0.5, -pos.y).project(j.view.camera);
-	const r = j.view.renderer.domElement.getBoundingClientRect();
-	return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
+	const j = window.jsim, pos = j.ops.find(n).getPosition(), at = j.view.renderer.project([pos.x, pos.y, 0.5]);
+	const r = j.view.canvas.getBoundingClientRect();
+	return [r.left + at[0], r.top + at[1]];
 }, name);
 
 // 右クリックのメニューで 90° 回す

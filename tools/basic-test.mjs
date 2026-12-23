@@ -52,9 +52,9 @@ async function launch() {
 	/** 部品の画面の上の位置 */
 	const screenOf = n => w.evaluate(n => {
 		const j = window.jsim, v = j.view, p = j.ops.find(n).getPosition();
-		const vec = v.camera.position.clone().set(p.x, 0.5, -p.y).project(v.camera);
-		const r = v.renderer.domElement.getBoundingClientRect();
-		return [r.left + (vec.x + 1) / 2 * r.width, r.top + (1 - vec.y) / 2 * r.height];
+		const at = v.renderer.project([p.x, p.y, 0.5]);
+		const r = v.canvas.getBoundingClientRect();
+		return [r.left + at[0], r.top + at[1]];
 	}, n);
 	return { app, w, errs, closed, drop, menu, g, set, names, within, close, kill, screenOf };
 }
