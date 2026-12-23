@@ -23,6 +23,7 @@ jsim check 行.cfg                       # 流す前の検査
 jsim why   行.cfg                       # どこが詰まるか・なぜか・どう直すか
 jsim exp   行.cfg --vary 検品.ServiceTime.Mode=30,45,60 --reps 20   # 案を比べる
 jsim render 行.cfg iso,top -o 行.png    # 絵にする
+jsim report 行.cfg                      # 人に見せる報告書（1 枚の HTML）にする
 jsim open  行.cfg                       # 画面で開く
 ```
 
@@ -33,10 +34,11 @@ jsim open  行.cfg                       # 画面で開く
 | 作る・見る | `new`　`info`　`get`　`types`　`diff` |
 | 直す | `add`　`set`　`connect`　`disconnect`　`move`　`rename`　`rm`　`edit`　`import` |
 | 調べる | `check`　`run`　`why`　`timeline`　`exp` |
-| 目で見る | `render`　`open` |
+| 目で見る・見せる | `render`　`report`　`open` |
 
 - 時間の欄は `10 s`・`exp 6 s`・`tri 8 10 14 s`・`uniform 5 9 min` のように書く。式や別の部品の値は、.cfg の `{ }` の中と同じ書き方。
 - 直す命令は、`-o` で別のファイルに書き、`--dry-run` で書かずに試せる。上書きする前の中身は `モデル.cfg.bak` に残る。
+- `report` には、出来高・分かったことと直し方・3D の絵・設備の時間の使い方・待ちの動き・部品ごとの表が入る。1 つのファイルだけで開け、印刷もできる。
 - `edit` は、いくつもの直しを 1 回でする。どれかが誤りなら、何も書かない。`-` で標準入力から読む。
 
 ## ほかの道具から使う

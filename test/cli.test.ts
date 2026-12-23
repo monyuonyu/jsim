@@ -116,6 +116,19 @@ test("詰まりの理由・時間の並び・結果の表", () => {
 	assert.ok(readFileSync(at("結果.csv"), "utf8").split("\n").length > 6);
 });
 
+test("報告書は 1 枚の HTML で、run と同じ数が入り、名前の記号も文字のまま出る", () => {
+	const f = sample("報告.cfg"), out = at("報告.html");
+	ok("set", f, "プロセッサ1.ServiceTime=tri 20 25 30 s");
+	ok("rename", f, "コンベヤ1", "<b>線&1");
+	const r = json("report", f, "-o", out, "--no-picture", "--title", "<script>題"), html = readFileSync(out, "utf8");
+	assert.equal(r.per_hour, json("run", f).per_hour);
+	assert.match(html, new RegExp(`<strong>${r.per_hour.toFixed(1)}<`));
+	assert.ok(r.findings.some((x: { advice?: string }) => x.advice !== undefined && html.includes(x.advice)));
+	assert.doesNotMatch(html, /<script>題|<b>線|undefined|NaN|(src|href)="(?!data:)/);
+	assert.equal(jsim(["report", f, "-o", f]).code, 2);
+	assert.match(readFileSync(f, "utf8"), /プロセッサ1/);
+});
+
 test("誤りは、終了コードと日本語の文で返す", () => {
 	const f = sample("誤り.cfg");
 	const cases: [string[], number, RegExp][] = [

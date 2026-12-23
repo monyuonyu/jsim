@@ -103,13 +103,18 @@ export function perHour(m: Model, s: Span): number {
 
 export interface Finding { kind: "bottleneck" | "growing" | "blocked" | "starved" | "idle"; parts: string[]; text: string; advice?: string }
 
+/** 流している間の動き。hours の時刻ごとに、出口に着いた合計と、列ごとの長さ */
+export interface Trace { hours: number[]; arrived: number[]; lines: { name: string; length: number[] }[] }
+
 /** 詰まりの原因を調べる。流しながら待ちの長さを測り、伸び続ける列と、その先の部品の余力から判断する */
-export function why(m: Model, s: Span): { rows: Row[]; findings: Finding[]; perHour: number } {
+export function why(m: Model, s: Span): { rows: Row[]; findings: Finding[]; perHour: number; trace: Trace } {
 	const MARKS = 60, ops = m.ops, all = ops.visibleObjects();
 	const lines = all.flatMap(e => { const q = output(e, "QueueLength", 0) !== undefined || ops.defOf(e)!.id === "queue" ? e : ops.innerQueue(e); return q === null ? [] : [{ owner: e, q }]; });
-	const seen = new Map<Entity, number[]>(lines.map(l => [l.q, []]));
-	run(m, s, Array.from({ length: MARKS }, (_, i) => (i + 1) / MARKS), () => {
+	const seen = new Map<Entity, number[]>(lines.map(l => [l.q, []])), sinks = all.filter(e => ops.defOf(e)!.id === "sink"), hours: number[] = [], arrived: number[] = [];
+	run(m, s, Array.from({ length: MARKS }, (_, i) => (i + 1) / MARKS), h => {
 		const now = m.engine.simTime();
+		hours.push(h);
+		arrived.push(sinks.reduce((x, e) => x + (value(e, "NumberAdded", now) ?? 0), 0));
 		for (const { q } of lines) seen.get(q)!.push(value(q, "QueueLength", now) ?? 0);
 	});
 	const rows = results(m), row = new Map(rows.map(r => [r.name, r])), links = ops.links(), findings: Finding[] = [];
@@ -146,7 +151,7 @@ export function why(m: Model, s: Span): { rows: Row[]; findings: Finding[]; perH
 		if ((r.in ?? 0) === 0) findings.push({ kind: "starved", parts: [r.name], text: `「${r.name}」には品物が 1 つも来なかった`, advice: "つなぎ方を確かめる（jsim check）" });
 		else if (r.utilization! < 0.3) findings.push({ kind: "idle", parts: [r.name], text: `「${r.name}」は手が空いている（稼働率 ${(r.utilization! * 100).toFixed(0)}%）` });
 	}
-	return { rows, findings, perHour: perHour(m, s) };
+	return { rows, findings, perHour: perHour(m, s), trace: { hours, arrived, lines: lines.map(l => ({ name: l.owner.getName(), length: seen.get(l.q)! })) } };
 }
 
 /** 時間ごとの、待ちの長さと部品の状態 */

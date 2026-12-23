@@ -3,8 +3,9 @@
  * 終了コード: 0 = よし、1 = 直す所がある・モデルの誤り、2 = 使い方の誤り、3 = 流している途中の誤り、4 = ファイルの読み書き
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Entity } from "../src/jaamsim/internal.ts";
@@ -19,6 +20,7 @@ import { experiment, serve, type Table } from "./exp.ts";
 import { importShape } from "./import3d.ts";
 import { blank, FileError, ModelError, open, part, readFile, save, write, type Model } from "./model.ts";
 import { render, VIEWS } from "./render.ts";
+import { reportHtml } from "./report.ts";
 import { cells, flowOrder, HEAD, perHour, results, run, RunError, span, STATES, timeline, why, type Row } from "./run.ts";
 import { Args, csv, hint, num, table, UsageError, type OptKind } from "./text.ts";
 import { assign, assignment, shown } from "./value.ts";
@@ -163,6 +165,30 @@ const COMMANDS: Record<string, Command> = {
 			say(`${basename(file)}: ${s.hours} 時間流して、出口に着いたのは 1 時間に ${num(w.perHour, 1)} 個\n`);
 			for (const f of w.findings) say(`  ・${f.text}${f.advice !== undefined ? `\n      → ${f.advice}` : ""}`);
 			if (s.note !== null) say(`\n${s.note}`);
+			return 0;
+		},
+	},
+	report: {
+		use: "report <モデル.cfg> [-o 報告書.html] [--title 題名] [--hours 8] [--warmup 1] [--no-picture]", about: "流した結果を、人に見せる 1 枚の HTML にする",
+		more: "出来高・分かったことと直し方・3D の絵・設備の時間の使い方・待ちの動き・部品ごとの表が入る。1 つのファイルだけで開け、印刷もできる。\n  絵を描くブラウザが無い時は、--no-picture を付ける。", opts: { ...RUN, out: "text", title: "text", "no-picture": "flag" },
+		async go(a) {
+			const [file] = a.need(["モデル.cfg"]), out = a.text("out") ?? file.replace(/\.cfg$/i, "") + ".html", title = a.text("title") ?? basename(file).replace(/\.cfg$/i, "");
+			let picture: string | null = null;
+			if (resolve(out) === resolve(file)) throw new UsageError("-o がモデルと同じ名前");
+			if (!a.has("no-picture")) {
+				screen();
+				const dir = mkdtempSync(join(tmpdir(), "jsim-")), shot = join(dir, "iso.jpg");
+				try {
+					await render(runnable(file), join(ROOT, "dist/app"), { shots: [{ view: "iso", out: shot }], at: null, size: [1600, 900], labels: true });
+					picture = `data:image/jpeg;base64,${readFileSync(shot).toString("base64")}`;
+				}
+				finally { rmSync(dir, { recursive: true, force: true }); }
+			}
+			const m = runnable(file), s = span(m, a.num("hours", 0), a.num("warmup", 0)), w = why(m, s);
+			write(out, reportHtml({ title, made: new Date(), span: s, ...w, picture, label }));
+			if (a.has("json")) json({ out: resolve(out), hours: s.hours, warmup: s.warmup, per_hour: w.perHour, findings: w.findings });
+			else say(`書いた: ${resolve(out)}`);
+			if (s.note !== null) note(s.note);
 			return 0;
 		},
 	},
@@ -384,7 +410,7 @@ function showIssues(l: Issue[]): void {
 	for (const level of ["error", "warning"] as const) for (const i of l.filter(x => x.level === level)) say(`  ${level === "error" ? "誤り" : "注意"}  ${i.text}`);
 }
 
-const GROUPS: [string, string[]][] = [["よく使う", ["new", "info", "check", "run", "why", "exp", "render", "open"]], ["直す", ["add", "set", "get", "connect", "disconnect", "move", "rename", "rm", "edit", "import"]], ["詳しく見る", ["timeline", "diff", "types"]]];
+const GROUPS: [string, string[]][] = [["よく使う", ["new", "info", "check", "run", "why", "exp", "report", "render", "open"]], ["直す", ["add", "set", "get", "connect", "disconnect", "move", "rename", "rm", "edit", "import"]], ["詳しく見る", ["timeline", "diff", "types"]]];
 function help(): string {
 	return "jsim — 物流・生産のシミュレーションを、コマンドで作る・直す・流す・比べる\n\n" + GROUPS.map(([g, l]) => `${g}:\n` + table2(l.map(n => [n, COMMANDS[n].about]))).join("\n\n")
 		+ "\n\n  jsim <命令> --help で、使い方の詳しい説明。\n  どの命令も --json で、機械が読む形になる（open のほか）。直す命令は、-o で別のファイルに、--dry-run で書かずに試せる。\n  上書きする前の中身は「モデル.cfg.bak」に残る。\n  終了コード: 0 = よし、1 = 直す所がある・モデルの誤り、2 = 使い方の誤り、3 = 流している途中の誤り、4 = ファイルの読み書き";
