@@ -16,3 +16,9 @@ test("訳の元の文は、どれもコードの中にある", () => {
 test("埋める所の種類と順番が、訳でも同じ", () => {
 	for (const [k, v] of Object.entries(ja)) assert.deepEqual(holes(v), holes(k), k);
 });
+test("つないでいない部品の誤りは、画面の言葉で直し方を言う", async () => {
+	const file = "../app/src/messages.ts"; // 辞書（JSON）の読み方が画面側と違うので、型の確認には入れない
+	const { plain } = (await import(file)) as { plain(errors: string): string };
+	const said = plain("入力の誤り - プロセッサ1: 設定「NextComponent」が空。入れる必要がある\n入力の誤り - プロセッサ1: 設定「NextComponent」が空。入れる必要がある\n入力の誤り - 作業台: 設定「ServiceTime」が空。入れる必要がある");
+	assert.equal(said, "「プロセッサ1」が、まだ次の部品につながっていません。A キーを押しながら、次の部品へドラッグしてください。\n作業台: 設定「処理時間」が空。入れる必要がある");
+});

@@ -15,6 +15,7 @@ import { ACCEPT, canImport, importDialog } from "./cad/import-ui.ts";
 import { AI_ICON, AiChat, type Suggest } from "./ai-chat.ts";
 import { CATALOG, categoryLabel, type Category } from "./catalog.ts";
 import { t, LANGS, getLang, setLang } from "./i18n.ts";
+import { plain } from "./messages.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const engine = new Engine();
@@ -132,7 +133,7 @@ function toast(msg: string): void {
 	el.textContent = msg;
 	el.classList.add("show");
 	clearTimeout(toastTimer);
-	toastTimer = window.setTimeout(() => el.classList.remove("show"), 3500);
+	toastTimer = window.setTimeout(() => el.classList.remove("show"), Math.max(3500, msg.length * 90)); // 長い文は、読み終わるまで出しておく
 }
 
 // ---- アイコン ----
@@ -681,7 +682,7 @@ engine.onChange(placedOnly => {
 	props.refreshValues();
 	syncStopTime();
 	if (engine.error) { toast(engine.error); engine.error = null; }
-	if (engine.warning) { toast(t("The model has input errors. Fix them before running.") + "\n" + engine.warning); engine.warning = null; }
+	if (engine.warning) { toast(t("The model has input errors. Fix them before running.") + "\n" + plain(engine.warning)); engine.warning = null; }
 	if (engine.state !== lastState) { lastState = engine.state; props.updateStats(); }
 	updateButtons();
 	aiChat.refresh();

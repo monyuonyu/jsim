@@ -113,7 +113,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 .obj-label b { margin: 0 -2px 0 4px; padding: 0 5px; border-radius: 7px; background: #2563c9; color: #fff; font-size: 10px; }
 .obj-label b:empty { display: none; }
 #toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2b3137; color: #fff; padding: 8px 14px;
-	border-radius: 4px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 70%; }
+	border-radius: 4px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 70%; white-space: pre-line; line-height: 1.6; }
 #toast.show { opacity: .95; }
 
 .qp-section { border-bottom: 1px solid #dde2e7; }
