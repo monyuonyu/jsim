@@ -37,14 +37,25 @@ const STATE_COLORS: Record<string, string> = {
 };
 const FOV = 40 * Math.PI / 180;
 
-/** 描く細かさの段。遅い PC では、見た目が変わりにくい物から順に下げる。scale は画面の点に対する倍率（の上限） */
+/**
+ * 描く細かさの段。遅い PC では、見た目が変わりにくい物から順に下げる。scale は画面の点に対する倍率（の上限）。
+ * grow が 0 でない段は、少ない画素で描いて前のコマに重ねる（"auto" は、描く細かさを GPU の時間に合わせてエンジンが選ぶ）
+ */
 const QUALITY = [
-	{ shadow: 4096, msaa: 4, post: true, low: false, scale: 1.75 },
-	{ shadow: 2048, msaa: 4, post: true, low: false, scale: 1 },
-	{ shadow: 2048, msaa: 0, post: false, low: true, scale: 1 },
-	{ shadow: 1024, msaa: 0, post: false, low: true, scale: 0.7 },
-	{ shadow: 1024, msaa: 0, post: false, low: true, scale: 0.5 },
+	{ shadow: 4096, msaa: 0, post: true, low: false, grow: "auto" as const, scale: 1.5 },
+	{ shadow: 2048, msaa: 0, post: true, low: false, grow: "auto" as const, scale: 1 },
+	{ shadow: 2048, msaa: 0, post: false, low: true, grow: 0, scale: 1 },
+	{ shadow: 1024, msaa: 0, post: false, low: true, grow: 0, scale: 0.7 },
+	{ shadow: 1024, msaa: 0, post: false, low: true, grow: 0, scale: 0.5 },
 ];
+/** 重ねて描く段で、動きが止まってから描き足すコマの数。細かい所までそろったら休む */
+const SETTLE = 40;
+
+/** 建物。毎コマ同じ物として渡す（別の物として渡すと、何も変わっていなくても描き直すことになる） */
+function hallItems(...at: Parameters<typeof buildHall>): Record<"floor" | "shell", DrawItem> {
+	const { floor, shell } = buildHall(...at);
+	return { floor: { e: { id: 1, parts: floor }, p: [0, 0, 0], q: ID }, shell: { e: { id: 1, parts: shell }, p: [0, 0, 0], q: ID } };
+}
 
 export class ModelView {
 	readonly canvas = document.createElement("canvas");
@@ -58,7 +69,7 @@ export class ModelView {
 	private items = new Map<Entity, Item>();
 	private linkItems: DrawItem[] = [];
 	private rubber: DrawItem[] = [];
-	private hall = buildHall(-12, -8, 12, 8);
+	private hall = hallItems(-12, -8, 12, 8);
 	private hallKey = "";
 	private world = new Physics(0);
 	private walls = new Physics(0);  // 歩く時にぶつかる物
@@ -76,6 +87,7 @@ export class ModelView {
 	private level = 0;              // QUALITY の段
 	private drawn: unknown[] = [];  // 前に描いた時の中身（同じなら描かない）
 	private idle = true;            // 前のコマは描かなかった
+	private settle = 0;             // 止まった後、あと何コマ描き足すか
 
 	onSelect: (sel: Entity[]) => void = () => {};
 	onDrop: (defId: string, x: number, y: number) => void = () => {};
@@ -217,7 +229,7 @@ export class ModelView {
 		}
 		const g = (v: number, up: boolean) => (up ? Math.ceil(v / 2) : Math.floor(v / 2)) * 2 + (up ? 4 : -4);
 		const r = [g(x0, false), g(y0, false), g(x1, true), g(y1, true)] as const;
-		if (r.join() !== this.hallKey) { this.hallKey = r.join(); this.hall = buildHall(...r); this.bounds = [...r]; }
+		if (r.join() !== this.hallKey) { this.hallKey = r.join(); this.hall = hallItems(...r); this.bounds = [...r]; }
 		this.linkItems = this.ops.links().flatMap(([a, b]) => {
 			const pa = this.portPos(a, true, this.portPos(b, false)), pb = this.portPos(b, false, pa);
 			// くっついている部品どうしは、短い矢印だけにする
@@ -332,8 +344,8 @@ export class ModelView {
 		if (this.host.clientWidth < 2 || this.host.clientHeight < 2) return;  // ほかのタブを見ている
 		if (this.walker !== null) this.stepWalk(dt);
 		const walking = this.walker !== null;
-		const list: DrawItem[] = [{ e: { id: 1, parts: this.hall.floor }, p: [0, 0, 0], q: ID }];
-		if (walking) list.push({ e: { id: 1, parts: this.hall.shell }, p: [0, 0, 0], q: ID });
+		const list: DrawItem[] = [this.hall.floor];
+		if (walking) list.push(this.hall.shell);
 		else list.push(...this.linkItems, ...this.rubber);
 		for (const [ent, v] of this.visuals) list.push({ e: v.thing, p: v.p, q: turnZ(v.rz), sel: !walking && this.selection.has(ent) });
 		for (const m of this.items.values()) list.push({ e: m.thing, p: m.p, q: turnZ(m.rz) });
@@ -343,7 +355,9 @@ export class ModelView {
 		const seen: unknown[] = [this.renderer.scale, this.level, this.host.clientWidth, this.host.clientHeight, devicePixelRatio, walking, ...cam.eye, ...cam.dir];
 		for (const it of list) seen.push(it.e, it.e.parts, it.sel, ...it.p, ...it.q);
 		for (const v of this.visuals.values()) seen.push(v.shape.lamp?.c, v.label.textContent);
-		this.idle = seen.length === this.drawn.length && seen.every((x, k) => x === this.drawn[k]);
+		const same = seen.length === this.drawn.length && seen.every((x, k) => x === this.drawn[k]);
+		this.settle = same ? this.settle - 1 : QUALITY[this.level].grow === 0 ? 0 : SETTLE;
+		this.idle = same && this.settle < 0;
 		if (this.idle) return;
 		this.drawn = seen;
 		this.renderer.draw(list, cam, { sky: "factory", range: walking ? 16 : clamp(this.radius * 0.95, 9, 90), fog: walking ? 0.002 : 0 }, { focus });
@@ -359,9 +373,12 @@ export class ModelView {
 
 	private placeLabels(cam: View): void {
 		const w = this.host.clientWidth, h = this.host.clientHeight;
+		// 上から見る時は、部品の手前（見ている側）の床に置く
+		const flat = Math.hypot(cam.dir[0], cam.dir[1]), near = flat > 1e-3 ? [-cam.dir[0] / flat, -cam.dir[1] / flat] : [0, -1];
 		for (const v of this.visuals.values()) {
-			const at: Vec3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
-				: [v.p[0], v.p[1] - (this.isWide(v) ? v.size[1] / 2 + 0.35 : v.size[1] / 2 + 0.35), 0];
+			const c = Math.cos(v.rz), s = Math.sin(v.rz), ax = Math.abs(near[0] * c + near[1] * s), ay = Math.abs(near[1] * c - near[0] * s);
+			const edge = Math.min(v.size[0] / 2 / Math.max(ax, 1e-6), v.size[1] / 2 / Math.max(ay, 1e-6)) + 0.35;
+			const at: Vec3 = this.walker !== null ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)] : [v.p[0] + near[0] * edge, v.p[1] + near[1] * edge, 0];
 			const q = this.renderer.project(at);
 			const far = Math.hypot(at[0] - cam.eye[0], at[1] - cam.eye[1], at[2] - cam.eye[2]) > (this.walker !== null ? 14 : 150);
 			const show = q !== null && !far && q[0] > -80 && q[0] < w + 80 && q[1] > -20 && q[1] < h + 20;
@@ -369,7 +386,6 @@ export class ModelView {
 			if (show) v.label.style.transform = `translate(-50%, -50%) translate(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px)`;
 		}
 	}
-	private isWide(v: Visual): boolean { return v.size[0] > v.size[1]; }
 
 	// ---- 歩く ----
 
