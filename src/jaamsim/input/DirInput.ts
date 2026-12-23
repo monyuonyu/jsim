@@ -142,7 +142,7 @@ function nodeFs(): NodeFs | undefined {
 function fileExists(path: string): boolean {
 	const fs = nodeFs();
 	if (fs !== undefined)
-		return fs.statSync(path, { throwIfNoEntry: false }) !== undefined;
+		return fs.statSync(JFile.osPath(path), { throwIfNoEntry: false }) !== undefined;
 	return FileSystem.backend.exists(path);
 }
 
@@ -153,6 +153,6 @@ function fileExists(path: string): boolean {
 function isDirectory(path: string): boolean {
 	const fs = nodeFs();
 	if (fs !== undefined)
-		return fs.statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+		return fs.statSync(JFile.osPath(path), { throwIfNoEntry: false })?.isDirectory() ?? false;
 	return true;
 }

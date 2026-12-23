@@ -85,7 +85,7 @@ function defaultFileReader(uri: URI): string {
 	const path = uri.getPath() as string;
 	let buf: Uint8Array;
 	try {
-		buf = fs.readFileSync(path);
+		buf = fs.readFileSync(JFile.osPath(path));
 	}
 	catch (e) {
 		// Java の FileNotFoundException と同じ形の文にする
@@ -1946,7 +1946,10 @@ export class InputAgent {
 /** 資源のフォルダの既定（末尾は "/"） */
 function defaultResRoot(): string {
 	const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.JAAMSIM_RES;
-	if (env) return env.endsWith("/") ? env : env + "/";
+	if (env) {
+		const dir = /^[A-Za-z]:/.test(env) ? "/" + env.replace(/\\/g, "/") : env;  // Windows の C:\… は、URI では /C:/…
+		return dir.endsWith("/") ? dir : dir + "/";
+	}
 	const url = new URL("../../../resources/", import.meta.url);
 	return url.protocol === "file:" ? decodeURIComponent(url.pathname) : url.href;
 }

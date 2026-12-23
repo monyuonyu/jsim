@@ -110,6 +110,10 @@ export const JFile = {
 			p += "/";
 		return new URI("file", p, null);
 	},
+	/** file: の URI の道を、OS がそのまま開ける道にする。Windows では /C:/… の先頭の / を取る（Java は File が中でしている） */
+	osPath(path: string, windows = (globalThis as { process?: { platform?: string } }).process?.platform === "win32"): string {
+		return windows ? path.replace(/^\/(?=[A-Za-z]:)/, "") : path;
+	},
 	exists(path: string): boolean {
 		return FileSystem.backend.exists(path);
 	},

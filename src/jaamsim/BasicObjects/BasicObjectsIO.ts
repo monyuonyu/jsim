@@ -14,6 +14,7 @@
  * - ExternalProgramServer: 外部プログラムを立ち上げたままにして、1 行ずつやり取りする（startServerProcess）
  */
 
+import { JFile } from "../internal.ts";
 import { tr } from "../internal.ts";
 
 /** 立ち上げたままの外部プログラム（ExternalProgramServer が使う） */
@@ -58,13 +59,13 @@ function nodeModule<T>(id: string): T {
 const nodeIO: BasicObjectsIO = {
 	fileExists(path: string): boolean {
 		const fs = nodeModule<typeof import("node:fs")>("node:fs");
-		return fs.existsSync(path);
+		return fs.existsSync(JFile.osPath(path));
 	},
 
 	deleteFile(path: string): boolean {
 		const fs = nodeModule<typeof import("node:fs")>("node:fs");
 		try {
-			fs.unlinkSync(path);
+			fs.unlinkSync(JFile.osPath(path));
 			return true;
 		}
 		catch {
