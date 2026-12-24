@@ -206,7 +206,7 @@ export class Dashboard {
 	private barChart(vals: [string, number][]): HTMLElement {
 		const [c, g, w, h] = this.canvas();
 		const yMax = niceMax(Math.max(1, ...vals.map(v => v[1])));
-		const L = 44, R = 10, T = 10, B = 26;
+		const L = 44, R = 10, T = 18, B = 26;
 		const Y = (v: number) => h - B - (v / yMax) * (h - T - B);
 		g.strokeStyle = "#e3e8ed"; g.fillStyle = "#5b6570";
 		for (const v of ticks(yMax)) {
@@ -216,12 +216,12 @@ export class Dashboard {
 		}
 		const bw = (w - L - R) / vals.length;
 		vals.forEach(([name, v], i) => {
-			const x = L + i * bw + bw * 0.2;
+			const x = L + (i + 0.5) * bw, wide = Math.min(72, bw * 0.6);
 			g.fillStyle = LINE_COLORS[0];
-			g.fillRect(x, Y(v), bw * 0.6, Y(0) - Y(v));
+			g.fillRect(x - wide / 2, Y(v), wide, Y(0) - Y(v));
 			g.fillStyle = "#1f2328"; g.textAlign = "center";
-			g.fillText(name, x + bw * 0.3, h - 8);
-			g.fillText(v.toFixed(1), x + bw * 0.3, Y(v) - 4);
+			g.fillText(name, x, h - 8, bw - 4);
+			g.fillText(v.toFixed(1), x, Y(v) - 4);
 		});
 		return c;
 	}
