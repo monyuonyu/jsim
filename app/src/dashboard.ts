@@ -232,7 +232,7 @@ export function ticks(max: number, steps: (rough: number) => number = roundStep)
 	const d = steps(max / 5);
 	return Array.from({ length: Math.floor(max / d + 1e-9) + 1 }, (_, i) => i * d);
 }
-function roundStep(rough: number): number {
+export function roundStep(rough: number): number {
 	const p = Math.pow(10, Math.floor(Math.log10(rough)));
 	return p * ([1, 2, 5].find(m => rough <= m * p * 1.0001) ?? 10);
 }

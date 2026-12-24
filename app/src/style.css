@@ -183,6 +183,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 .exp-out { margin-top: 12px; }
 .exp-note { font-size: 12px; color: var(--muted); margin: 8px 2px; }
 .exp-warn { font-size: 12px; background: #fff4e0; border: 1px solid #f0c36d; border-radius: 3px; padding: 6px 10px; margin: 8px 0; }
+.exp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 6px 0 18px; }
+.exp-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; text-align: left; background: #fff; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font: inherit; color: #1f2328; }
+.exp-card:hover, .exp-card:focus-visible { border-color: #1f6fb2; background: #f4f9fd; }
+.exp-card b { font-size: 13px; } .exp-card span { font-size: 12px; color: var(--muted); }
+.exp-what { list-style: none; margin: 6px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 10px; font-size: 12.5px; }
 .exp-chart { background: #fff; border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; }
 .exp-chart-title { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
 .exp-table { overflow-x: auto; margin-top: 10px; background: #fff; border: 1px solid var(--border); border-radius: 4px; }

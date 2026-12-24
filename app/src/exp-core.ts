@@ -81,3 +81,21 @@ export class ExpRunner {
 		}
 	}
 }
+
+/** 変えられる設定（unit は値の後ろに付ける単位） */
+export interface Param { id: string; label: string; ent: string; key: string; unit: string; now: string }
+
+/** すぐ試せる比べ方。時間は2割の増減、個数は今から2つ増やすまで */
+export function ideasOf(params: Param[], most = 4): { param: Param; values: number[] }[] {
+	const short = (v: number) => Number(v.toPrecision(3)), ideas: { param: Param; values: number[] }[] = [];
+	for (const param of params) {
+		const now = Number(param.now);
+		if (param.now.trim() === "" || !Number.isFinite(now) || now <= 0) continue;
+		if (param.unit !== "") ideas.push({ param, values: [short(now * 0.8), now, short(now * 1.2)] });
+		else if (Number.isInteger(now)) ideas.push({ param, values: [now, now + 1, now + 2] });
+	}
+	// 同じ部品ばかりにならないよう、部品ごとに1つ目を先に並べる
+	const seen = new Set<string>(), first: typeof ideas = [], rest: typeof ideas = [];
+	for (const i of ideas) { const e = i.param.id.split(".")[0]; (seen.has(e) ? rest : first).push(i); seen.add(e); }
+	return [...first, ...rest].slice(0, most);
+}

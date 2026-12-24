@@ -11,6 +11,8 @@ export interface PropDef {
 	key: string;            // JaamSim のキーワード
 	label: string;          // 画面の名前（英語。t で訳す）
 	kind: "time" | "int" | "number" | "length" | "bool" | "text";
+	/** 見え方だけの設定。流した結果は変わらないので、実験では比べない */
+	look?: boolean;
 }
 
 /** 統計に出す出力 */
@@ -66,7 +68,7 @@ export const CATALOG: ObjDef[] = [
 		id: "queue", cls: "Queue", label: "Queue", category: "fixed",
 		size: [2.0, 1.2, 0.1], direct: true, output: true,
 		props: [
-			{ key: "MaxPerLine", label: "Items per row", kind: "int" },
+			{ key: "MaxPerLine", label: "Items per row", kind: "int", look: true },
 			{ key: "Spacing", label: "Spacing", kind: "length" },
 		],
 		stats: [

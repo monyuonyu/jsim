@@ -1,12 +1,10 @@
 /* 実験で変えられる設定と、測る物の一覧。画面の「実験」と、コマンドの jsim exp が使う */
 import type { Entity } from "../../src/jaamsim/internal.ts";
 import { SampleStatistics } from "../../src/jaamsim/Statistics/SampleStatistics.ts";
-import type { Metric } from "./exp-core.ts";
+import type { Metric, Param } from "./exp-core.ts";
 import { t } from "./i18n.ts";
 import { DISTS, type ModelOps } from "./model.ts";
 
-/** 変えられる設定（unit は値の後ろに付ける単位） */
-export interface Param { id: string; label: string; ent: string; key: string; unit: string; now: string }
 export interface Column extends Metric { label: string; digits: number; percent?: boolean }
 
 export function paramsOf(ops: ModelOps): Param[] {
@@ -14,6 +12,7 @@ export function paramsOf(ops: ModelOps): Param[] {
 	for (const e of ops.visibleObjects()) {
 		const def = ops.defOf(e)!;
 		for (const p of def.props) {
+			if (p.look) continue;
 			const label = `${e.getName()}: ${t(p.label)}`;
 			if (p.kind === "time") {
 				const s = ops.getTime(e, p.key);

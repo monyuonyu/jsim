@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExpRunner, type ExpSpec, type Job } from "../app/src/exp-core.ts";
+import { ExpRunner, ideasOf, type ExpSpec, type Job, type Param } from "../app/src/exp-core.ts";
 import { near } from "./lib/run.ts";
 
 const file = join(mkdtempSync(join(tmpdir(), "jsim-")), "m.cfg");
@@ -51,4 +51,11 @@ test("無い部品を変えようとしたら、その回だけ誤りになる",
 	const r = new ExpRunner(s, sm => sm.configure(file));
 	assert.match(r.run({ scenario: 2, rep: 1 }).error!, /Nothing/);
 	assert.equal(r.run({ scenario: 0, rep: 1 }).error, null);
+});
+
+test("すぐ試せる比べ方: 時間は2割の増減、個数は1つずつ増やす。使えない値は出さず、部品が偏らない", () => {
+	const p = (id: string, unit: string, now: string): Param => ({ id, label: id, ent: id.split(".")[0], key: id.split(".")[1], unit, now });
+	const got = ideasOf([p("P1.time", "s", "10"), p("P1.capacity", "", "1"), p("Q1.max", "", ""), p("P2.setup", "s", "0"), p("P2.speed", "", "1.5"), p("P3.time", "min", "0.35")]);
+	assert.deepEqual(got.map(i => [i.param.id, i.values]), [["P1.time", [8, 10, 12]], ["P3.time", [0.28, 0.35, 0.42]], ["P1.capacity", [1, 2, 3]]]);
+	assert.equal(ideasOf([1, 2, 3, 4, 5, 6].map(i => p(`S${i}.time`, "s", "5"))).length, 4);
 });

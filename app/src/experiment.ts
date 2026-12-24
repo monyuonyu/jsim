@@ -3,9 +3,10 @@
  * 1 つの設定を何通りかに変えて比べることもできる。裏の Web Worker に分けて流すので、画面は止まらない。
  */
 import type { ModelOps } from "./model.ts";
-import type { RunResult, Setting } from "./exp-core.ts";
-import { columnsOf, paramsOf, summary, type Column, type Param } from "./exp-plan.ts";
+import { ideasOf, type Param, type RunResult, type Setting } from "./exp-core.ts";
+import { columnsOf, paramsOf, summary, type Column } from "./exp-plan.ts";
 import { runExperiment, type PoolRun } from "./exp-pool.ts";
+import { roundStep } from "./dashboard.ts";
 import { t } from "./i18n.ts";
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -47,6 +48,7 @@ export class Experiment {
 
 	/** モデルの設定が変わった時 */
 	modelEdited(): void {
+		if (this.results.length === 0 && this.pool === null && this.visible) { this.drawForm(); this.drawResults(); }  // 案内の「今の値」を新しくする
 		if (this.results.length > 0 && !this.stale) { this.stale = true; if (this.visible) this.drawResults(); }
 	}
 
@@ -160,7 +162,7 @@ export class Experiment {
 		const o = this.out;
 		o.innerHTML = "";
 		if (this.results.length === 0) {
-			o.append(el("div", "exp-note", this.pool !== null ? t("Running...") : t("Runs the model many times with different random numbers, and shows the mean and the 95% confidence interval.")));
+			o.append(this.pool !== null ? el("div", "exp-note", t("Running...")) : this.guide());
 			return;
 		}
 		if (this.stale) o.append(el("div", "exp-warn", t("The model was changed after this experiment. Run it again to update the results.")));
@@ -186,11 +188,32 @@ export class Experiment {
 		o.append(this.chart(), wrap, el("div", "exp-note", t("± is the 95% confidence interval of the mean. Tap a row to see its graph.")));
 	}
 
+	/** 流す前の案内。押すとそのまま流れる比べ方と、測る物の一覧 */
+	private guide(): HTMLElement {
+		const box = el("div", "exp-guide"), list = paramsOf(this.ops), columns = columnsOf(this.ops);
+		box.append(el("div", "exp-note", t("Runs the model many times with different random numbers, and shows the mean and the 95% confidence interval.")));
+		if (columns.length === 0) { box.append(el("div", "exp-warn", t("Add a sink, a queue or a processor to measure."))); return box; }
+		const cards = el("div", "exp-cards");
+		const card = (title: string, sub: string, param: string, values: string) => {
+			const b = el("button", "exp-card");
+			b.append(el("b", "", title), el("span", "", sub));
+			b.onclick = () => { this.param = param; this.values = values; void this.start(list); };
+			cards.append(b);
+		};
+		card(t("Present model"), t("See how much the results vary"), "", "");
+		for (const { param: p, values } of ideasOf(list))
+			card(p.label, t("Compare {0}", values.join(" / ") + (p.unit ? " " + p.unit : "")), p.ent + "|" + p.key, values.join(", "));
+		const what = el("ul", "exp-what");
+		what.append(...columns.map(c => el("li", "", c.label)));
+		box.append(el("div", "exp-chart-title", t("Tap to run")), cards, el("div", "exp-chart-title", t("What is measured")), what);
+		return box;
+	}
+
 	/** 反復ごとの値を点で、平均と信頼区間を棒で出す */
 	private chart(): HTMLElement {
 		const box = el("div", "exp-chart"), c = this.columns[this.shown], cv = el("canvas"), r = window.devicePixelRatio || 1;
 		box.append(el("div", "exp-chart-title", c.label), cv);
-		const w = Math.min(760, Math.max(280, this.out.clientWidth - 24)), h = 230;
+		const w = Math.max(280, this.out.clientWidth - 24), h = 230;
 		cv.width = w * r; cv.height = h * r; cv.style.width = `${w}px`; cv.style.height = `${h}px`;
 		const g = cv.getContext("2d")!, L = 52, B = 28, T = 12;
 		g.scale(r, r);
@@ -200,11 +223,14 @@ export class Experiment {
 		let lo = Math.min(...all), hi = Math.max(...all);
 		const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.1 || 1;
 		lo = lo >= 0 ? Math.max(0, lo - pad) : lo - pad; hi += pad;
+		// 目盛りが切りのよい数になるように、上下の端を間隔の倍数へ広げる
+		const d = roundStep((hi - lo) / 5), first = Math.floor(lo / d + 1e-9), last = Math.ceil(hi / d - 1e-9), places = Math.max(0, -Math.floor(Math.log10(d) + 1e-9));
+		lo = first * d; hi = last * d;
 		const Y = (v: number) => h - B - (v - lo) / (hi - lo) * (h - T - B), step = (w - L - 8) / data.length;
-		for (let i = 0; i <= 4; i++) {
-			const v = lo + (hi - lo) * i / 4;
+		for (let i = first; i <= last; i++) {
+			const v = i * d;
 			g.strokeStyle = "#e3e8ed"; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - 8, Y(v)); g.stroke();
-			g.fillStyle = "#5b6570"; g.textAlign = "right"; g.fillText(v.toFixed(c.digits), L - 6, Y(v) + 4);
+			g.fillStyle = "#5b6570"; g.textAlign = "right"; g.fillText(v.toFixed(places), L - 6, Y(v) + 4);
 		}
 		data.forEach((vals, s) => {
 			const x = L + step * (s + 0.5), spread = Math.min(step * 0.3, 46);
