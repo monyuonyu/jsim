@@ -131,7 +131,7 @@ await p.screenshot({ path: "/tmp/uitest.png" });
 const colors = await p.evaluate(async () => {
 	const pen = Object.assign(document.createElement("canvas"), { width: 1024, height: 1024 }).getContext("2d");
 	pen.fillStyle = "#e01010";
-	pen.fillRect(0, 0, 1024, 1024);
+	pen.fillRect(0, 0, 768, 1024); // 右の 1/4 は透けている
 	const png = new Uint8Array(await (await new Promise(ok => pen.canvas.toBlob(ok, "image/png"))).arrayBuffer());
 	// 2 m の、上を向いた板
 	const at = new Uint8Array(new Float32Array([-1, 0.01, 1, 1, 0.01, 1, 1, 0.01, -1, -1, 0.01, -1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1]).buffer), order = new Uint8Array(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer);
@@ -139,13 +139,13 @@ const colors = await p.evaluate(async () => {
 	const gltf = { asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0 }] }],
 		accessors: [{ bufferView: 0, componentType: F, count: 4, type: "VEC3" }, { bufferView: 0, byteOffset: 48, componentType: F, count: 4, type: "VEC3" }, { bufferView: 0, byteOffset: 96, componentType: F, count: 4, type: "VEC2" }, { bufferView: 1, componentType: 5123, count: 6, type: "SCALAR" }],
 		bufferViews: [{ buffer: 0, byteLength: 128 }, { buffer: 1, byteLength: 12 }], buffers: [{ byteLength: 128, uri: uri(at, "application/octet-stream") }, { byteLength: 12, uri: uri(order, "application/octet-stream") }],
-		images: [{ uri: uri(png, "image/png") }], textures: [{ source: 0 }], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 } }] };
+		images: [{ uri: uri(png, "image/png") }], textures: [{ source: 0 }], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 }, alphaMode: "MASK", emissiveTexture: { index: 0 }, emissiveFactor: [0.5, 0, 0] }] };
 	const { engine, ops, loadText, import3d, fullText } = window.jsim, seen = [];
 	engine.newModel("", "絵");
 	const look = async () => {
 		for (let i = 0; i < 100 && !(ops.usedShapes().length === 1 && ops.assets.get(ops.usedShapes()[0])); i++) await new Promise(ok => setTimeout(ok, 50));
 		const g = ops.assets.get(ops.usedShapes()[0]).groups[0];
-		seen.push([...g.skin.color.slice(0, 3), g.skin.size]);
+		seen.push([...g.skin.color.slice(0, 4), g.skin.size, Math.max(...g.uv.filter((_, i) => i % 2 === 0))]);
 	};
 	const done = import3d([new File([JSON.stringify(gltf)], "板.gltf")], [0, 0], null);
 	for (let i = 0; i < 100 && document.querySelector(".ai-modal .primary")?.disabled !== false; i++) await new Promise(ok => setTimeout(ok, 50));
@@ -157,7 +157,7 @@ const colors = await p.evaluate(async () => {
 	await look();
 	return seen;
 });
-ok(`貼った絵が、取り込んだ時も開き直した時も、同じ色で付く（${JSON.stringify(colors)}）`, colors.length === 2 && colors.every(([r, g, , size]) => r > 200 && g < 40 && size === 512));
+ok(`貼った絵が、取り込んだ時も開き直した時も、同じ色で付き、光り、透けた所は抜ける（${JSON.stringify(colors)}）`, colors.length === 2 && colors.every(([r, g, , glow, size, right]) => r > 200 && g < 40 && glow > 15 && size === 512 && Math.abs(right - 0.75) < 0.01));
 await p.waitForTimeout(1500);
 const mid = await p.locator("#view").screenshot(), red = await p.evaluate(async b64 => {
 	const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))])), pen = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");

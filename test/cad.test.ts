@@ -85,12 +85,13 @@ test("glTF: 貼った絵・ざらつき・金属も、ファイルに入れて�
 		j.meshes[0].primitives[0].attributes.TEXCOORD_0 = 1;
 		j.images = ["image/png;base64,AQID", "image/jpeg;base64,BAUGBw=="].map(x => ({ uri: "data:" + x }));
 		j.textures = [{ source: 0 }, { source: 1 }];
-		j.materials = [{ pbrMetallicRoughness: pbr }, { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1], metallicFactor: 0.25, roughnessFactor: 0.5 } }];
+		j.materials = [{ pbrMetallicRoughness: pbr, emissiveTexture: { index: 1 }, emissiveFactor: [1, 0.5, 0] }, { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1], metallicFactor: 0.25, roughnessFactor: 0.5 } }];
 		j.meshes[0].primitives.push({ attributes: { POSITION: 0 }, material: 1 });
 	})), s = pack(meshes), back = await decode(await encode(s));
 	assert.deepEqual(back, s);
 	const [skin, plain] = back.groups, film = skin.look!.film!;
-	assert.deepEqual([film.color!.type, [...film.color!.data], [...film.mixed!.data], film.rough, film.normal], ["image/png", [1, 2, 3], [4, 5, 6, 7], 0.6, undefined]);
+	assert.deepEqual([film.color!.type, [...film.color!.data], [...film.mixed!.data], film.rough, film.normal, film.light], ["image/png", [1, 2, 3], [4, 5, 6, 7], 0.6, undefined, [1, 0.5, 0]]);
+	assert.equal(film.glow, film.mixed); // 同じ絵は 1 つだけ入る
 	assert.equal(skin.uv!.length, skin.pos.length / 3 * 2);
 	assert.deepEqual([plain.color, plain.uv, plain.look], ["#0000ff", undefined, { ro: 0.5, pbr: { metal: 0.25 } }]);
 });

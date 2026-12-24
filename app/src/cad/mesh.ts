@@ -90,9 +90,9 @@ async function through(data: Uint8Array, s: GenericTransformStream): Promise<Uin
 }
 
 /** 頭に書く、材質の値。絵は files の番号で指す */
-interface FilmHead { color?: number; normal?: number; mixed?: number; strength: number; rough: number; metal: number }
+interface FilmHead { color?: number; normal?: number; mixed?: number; glow?: number; strength: number; rough: number; metal: number; cut?: true; light?: Vec }
 interface Head { v: number; size: Vec; g: [string, number, number, { uv?: boolean; look?: Omit<Look, "film"> & { film?: number } }?][]; films?: FilmHead[]; files?: [string, number][] }
-const PICTURES = ["color", "normal", "mixed"] as const;
+export const PICTURES = ["color", "normal", "mixed", "glow"] as const;
 
 /** 番号は前との差にしてから縮める（近い番号が続くので、よく縮む）。材質が色だけなら、前の版の jsim でも読める 1 の形で書く */
 export async function encode(s: Shape3D): Promise<string> {
@@ -105,7 +105,7 @@ export async function encode(s: Shape3D): Promise<string> {
 			return [g.color, g.pos.length / 3, g.index.length, { ...(g.uv ? { uv: true } : {}), look: { ...rest, ...(film ? { film: films.indexOf(film) } : {}) } }];
 		}),
 		...(films.length === 0 ? {} : {
-			films: films.map(f => ({ strength: f.strength, rough: f.rough, metal: f.metal, ...Object.fromEntries(PICTURES.flatMap(k => (f[k] ? [[k, files.indexOf(f[k])]] : []))) })),
+			films: films.map(f => ({ strength: f.strength, rough: f.rough, metal: f.metal, ...(f.cut ? { cut: f.cut } : {}), ...(f.light ? { light: f.light } : {}), ...Object.fromEntries(PICTURES.flatMap(k => (f[k] ? [[k, files.indexOf(f[k])]] : []))) })),
 			files: files.map((f): [string, number] => [f.type, f.data.length]),
 		}),
 	};
@@ -159,7 +159,7 @@ export async function decode(text: string): Promise<Shape3D> {
 		if (!/^image\/[\w.+-]+$/.test(type) || o + long > d.length) throw new Error("broken shape");
 		return { type, data: d.slice(o, o += long) };
 	});
-	const films = (head.films ?? []).map((f): Film => ({ strength: Number(f.strength), rough: Number(f.rough), metal: Number(f.metal), ...Object.fromEntries(PICTURES.flatMap(k => (f[k] !== undefined && files[f[k]] ? [[k, files[f[k]]]] : []))) }));
+	const films = (head.films ?? []).map((f): Film => ({ strength: Number(f.strength), rough: Number(f.rough), metal: Number(f.metal), ...(f.cut ? { cut: true } : {}), ...(Array.isArray(f.light) ? { light: [0, 1, 2].map(k => Math.max(0, Number(f.light![k]) || 0)) as Vec } : {}), ...Object.fromEntries(PICTURES.flatMap(k => (f[k] !== undefined && files[f[k]] ? [[k, files[f[k]]]] : []))) }));
 	const groups = raw.map(({ color, more, ...g }): Group => {
 		const l = more?.look, film = l?.film === undefined ? undefined : films[l.film];
 		return { color: isColor(color) ? color : "#aeb4ba", ...g, ...(l ? { look: { ...(typeof l.ro === "number" ? { ro: l.ro } : {}), ...(l.pbr ? { pbr: safePbr(l.pbr) } : {}), ...(l.m === "glass" ? { m: l.m } : {}), ...(film ? { film } : {}) } } : {}) };

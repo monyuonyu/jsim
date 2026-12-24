@@ -1,7 +1,7 @@
 /* 取り込んだ形に貼る絵。ブラウザの絵を開く機能を使うので、Node では何もしない */
 import type { Film, PictureFile, Skin } from "purin-engine";
 import { t } from "../i18n.ts";
-import type { RawMesh, Shape3D } from "./mesh.ts";
+import { PICTURES, type RawMesh, type Shape3D } from "./mesh.ts";
 
 /** .cfg に入れる絵の、長いほうの辺 */
 const MOST = 512;
@@ -25,8 +25,8 @@ export async function shrinkPictures(meshes: RawMesh[], notes: string[]): Promis
 	const film = (f: Film) => {
 		let p = films.get(f);
 		if (p === undefined) films.set(f, p = (async () => {
-			const [color, normal, mixed] = await Promise.all([f.color, f.normal, f.mixed].map(x => x && file(x)));
-			return { strength: f.strength, rough: f.rough, metal: f.metal, ...(color ? { color } : {}), ...(normal ? { normal } : {}), ...(mixed ? { mixed } : {}) };
+			const small = await Promise.all(PICTURES.map(async k => [k, f[k] && (await file(f[k]))] as const));
+			return { ...f, ...Object.fromEntries(small) };
 		})());
 		return p;
 	};
