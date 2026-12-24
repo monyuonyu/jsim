@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { covers, FloorMap, type Footprint } from "../app/src/labels.ts";
+import { covers, FloorMap, keepApart, type Footprint } from "../app/src/labels.ts";
 
 test("床の地図は、総当たりで調べた時と同じ答えになる", () => {
 	let seed = 7;
@@ -22,4 +22,12 @@ test("床の地図は、総当たりで調べた時と同じ答えになる", ()
 		}
 	}
 	assert.ok(taken > 100 && taken < 2900, `ふさがっている点 ${taken}`);
+});
+
+test("重なった名札は、手前の物だけが残る", () => {
+	const size = [40, 16] as const, wish = (x: number, rank: number, shown = true) => ({ at: [x, 0] as const, size, rank, shown });
+	assert.deepEqual(keepApart([wish(0, 3), wish(20, 1), wish(50, 2)]), [false, true, false]);
+	assert.deepEqual(keepApart([wish(0, 1), wish(37, 2)]), [true, true]); // 少しの重なりはそのまま
+	assert.deepEqual(keepApart([wish(0, 1), wish(37, 2, false)]), [true, false]); // 隠した物は、余りができてから戻す
+	assert.deepEqual(keepApart([wish(0, 1), wish(42, 2, false)]), [true, true]);
 });

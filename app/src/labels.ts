@@ -8,7 +8,8 @@ export class Label {
 	private readonly title = document.createTextNode("");
 	private readonly badge = document.createElement("b");
 	private at = "";
-	private visible = true;
+	private measured: [number, number] | null = null;
+	visible = true;
 
 	constructor(host: HTMLElement) {
 		this.el.className = "obj-label";
@@ -18,12 +19,20 @@ export class Label {
 
 	get text(): string { return this.title.data + "\n" + this.badge.textContent; }
 
-	name(text: string): void { if (this.title.data !== text) this.title.data = text; }
+	name(text: string): void { if (this.title.data !== text) { this.title.data = text; this.measured = null; } }
+
+	/** 幅と高さ（画素）。文字が変わった時だけ測り直す */
+	get size(): readonly [number, number] {
+		if (this.measured === null) { this.el.style.display = ""; this.measured = [this.el.offsetWidth, this.el.offsetHeight]; this.el.style.display = this.visible ? "" : "none"; }
+		return this.measured;
+	}
 
 	/** 中にある品物の数（0 なら出さない） */
 	count(n: number): void {
 		const text = n > 0 ? String(n) : "";
-		if (this.badge.textContent !== text) this.badge.textContent = text;
+		if (this.badge.textContent === text) return;
+		if (this.badge.textContent!.length !== text.length) this.measured = null;
+		this.badge.textContent = text;
 	}
 
 	/** 画面の点に出す。null なら隠す */
@@ -54,6 +63,23 @@ export class Label {
 	}
 
 	remove(): void { this.el.remove(); }
+}
+
+/** 出したい名札。at は画面の点、rank は小さいほど先に出す（カメラからの遠さ） */
+export interface Wish { readonly at: readonly [number, number]; readonly size: readonly [number, number]; readonly rank: number; readonly shown: boolean }
+
+/** 名札どうしが重なってよい幅（画素）と、一度隠した名札を戻すのに要る余り（点いたり消えたりさせない） */
+const LAP = 4, ROOM = 5;
+
+/** 重なった名札は、手前の物だけを残す。出してよいかを、渡した順に返す */
+export function keepApart(wishes: readonly Wish[]): boolean[] {
+	const keep = wishes.map(() => false), placed: Wish[] = [];
+	for (const i of wishes.map((_, i) => i).sort((a, b) => wishes[a].rank - wishes[b].rank)) {
+		const a = wishes[i], slack = a.shown ? LAP : LAP - ROOM;
+		keep[i] = placed.every(b => [0, 1].some(k => (a.size[k] + b.size[k]) / 2 - Math.abs(a.at[k] - b.at[k]) <= slack));
+		if (keep[i]) placed.push(a);
+	}
+	return keep;
 }
 
 /** 床に置いた物。中心・向き・大きさ */

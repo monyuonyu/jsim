@@ -249,7 +249,7 @@ function niceMax(v: number): number {
 export function fmtAxisTime(v: number, max: number): string {
 	const n = (x: number) => String(+x.toFixed(2));
 	if (max >= 5 * 86400) return t("{0}d", n(v / 86400));
-	if (max >= 7200) return `${n(v / 3600)}h`;
-	if (max >= 120) return `${n(v / 60)}m`;
-	return `${n(v)}s`;
+	if (max >= 7200) return t("{0}h", n(v / 3600));
+	if (max >= 120) return t("{0}min", n(v / 60));
+	return t("{0}s", n(v));
 }

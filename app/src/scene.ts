@@ -10,7 +10,7 @@ import { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
 import { buildCad, buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
 import type { ModelOps } from "./model.ts";
 import { clsName } from "./model.ts";
-import { FloorMap, Label } from "./labels.ts";
+import { FloorMap, keepApart, Label, type Wish } from "./labels.ts";
 import { getOutputDef } from "../../src/jaamsim/input/OutputRegistry.ts";
 
 function out(ent: Entity, name: string, simTime: number): unknown {
@@ -484,6 +484,7 @@ export class ModelView {
 			for (const v of this.visuals.values()) v.label.onTop = this.crowd.floor.taken(v, ...this.beside(v, near));
 		}
 		const walking = this.walker !== null, scale = h / (2 * (cam.ta ?? Math.tan(FOV / 2)));
+		const labels: Label[] = [], wishes: Wish[] = [];
 		for (const [ent, v] of this.visuals) {
 			const at: Vec3 = walking ? [v.p[0], v.p[1], Math.max(v.shape.top + 0.75, 1.2)]
 				: v.label.onTop ? [v.p[0], v.p[1], v.shape.top + 0.3] : [...this.beside(v, near), 0];
@@ -491,8 +492,11 @@ export class ModelView {
 			// 部品が点のように小さい間は、名札で埋まるだけなので出さない（選んだ物は出す）
 			const tiny = Math.max(v.size[0], v.size[1]) * scale / away < TINY && !this.selection.has(ent);
 			const q = tiny || (walking && away > 14) ? null : this.renderer.project(at);
-			v.label.show(q !== null && q[0] > -80 && q[0] < w + 80 && q[1] > -20 && q[1] < h + 20 ? q : null);
+			if (q === null || q[0] < -80 || q[0] > w + 80 || q[1] < -20 || q[1] > h + 20) { v.label.show(null); continue; }
+			labels.push(v.label);
+			wishes.push({ at: q, size: v.label.size, rank: this.selection.has(ent) ? 0 : away, shown: v.label.visible });
 		}
+		keepApart(wishes).forEach((keep, i) => labels[i].show(keep ? wishes[i].at : null));
 	}
 
 	// ---- 歩く ----
