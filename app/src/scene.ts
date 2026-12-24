@@ -231,7 +231,7 @@ export class ModelView {
 			this.selection.delete(ent);
 			shapes = true;
 		}
-		if (shapes) this.renderer.freeMeshes(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => p.mesh ?? []))));
+		if (shapes) this.renderer.freeMeshes(new Set([...this.visuals.values()].flatMap(v => v.shape.parts.flatMap(p => [p.mesh ?? [], p.skin ?? []].flat()))));
 		if (moved.size > 0 || gone.length > 0) {
 			this.updateBodies(moved, gone);
 			this.updateHall();

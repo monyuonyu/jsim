@@ -6,6 +6,7 @@
  */
 import { putUserFile } from "../vfs.ts";
 import { decode, type Shape3D } from "./mesh.ts";
+import { developPictures } from "./pictures.ts";
 
 const MARK = "#jsim-3d ";
 
@@ -49,7 +50,7 @@ export class Assets {
 			this.declare(name);
 			this.texts.set(name, text);
 			this.shapes.delete(name);
-			decode(text).then(s => { if (this.texts.get(name) === text) { this.shapes.set(name, s); this.onReady(); } }, ex => this.onError(`${name}: ${String(ex)}`));
+			decode(text).then(async s => { await developPictures(s).catch(ex => this.onError(`${name}: ${String(ex)}`)); if (this.texts.get(name) === text) { this.shapes.set(name, s); this.onReady(); } }, ex => this.onError(`${name}: ${String(ex)}`));
 		}
 		return rest.join("\n");
 	}

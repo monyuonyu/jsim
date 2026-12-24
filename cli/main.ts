@@ -324,13 +324,13 @@ const COMMANDS: Record<string, Command> = {
 		},
 	},
 	import: {
-		use: "import <モデル.cfg> <形.step|.iges|.brep|.stl|.obj|.gltf|.glb> [--onto 部品 | --at x,y] [--unit mm|cm|m|in] [--up y|z]", about: "3D データを、設備として置く・部品の見た目にする", more: "STEP・IGES は単位が中に書いてある。STL・OBJ は mm とみなす（--unit で変える）。形は .cfg の中に入る。", opts: { ...EDIT, onto: "text", at: "text", unit: "text", up: "text" },
+		use: "import <モデル.cfg> <形.step|.iges|.brep|.stl|.obj|.gltf|.glb> [--onto 部品 | --at x,y] [--unit mm|cm|m|in] [--up y|z]", about: "3D データを、設備として置く・部品の見た目にする", more: "STEP・IGES は単位が中に書いてある。STL・OBJ は mm とみなす（--unit で変える）。glTF は貼った絵（色・凹凸・ざらつき・金属）も入る。形は .cfg の中に入る。", opts: { ...EDIT, onto: "text", at: "text", unit: "text", up: "text" },
 		async go(a) {
 			const [file, shape] = a.need(["モデル.cfg", "形のファイル"]), m = opened(file), onto = a.text("onto");
 			if (onto !== null && a.has("at")) throw new UsageError("--onto と --at は、どちらか片方");
 			const got = await importShape(m, shape, a.text("unit"), a.text("up"), createRequire(import.meta.url)), e = onto === null ? m.ops.placeShape(got.asset, ...(pair(a, "at") ?? [0, 0])) : part(m, onto);
 			if (onto !== null) m.ops.setShape(e, got.asset);
-			return finish(m, a, [`${basename(shape)}（${got.size.map(v => v.toFixed(3)).join(" × ")} m、三角形 ${got.triangles} 枚）を${onto === null ? `「${e.getName()}」として ${place(m, e)} に置いた` : `「${onto}」の見た目にした`}`]);
+			return finish(m, a, [`${basename(shape)}（${got.size.map(v => v.toFixed(3)).join(" × ")} m、三角形 ${got.triangles} 枚）を${onto === null ? `「${e.getName()}」として ${place(m, e)} に置いた` : `「${onto}」の見た目にした`}`, ...got.notes]);
 		},
 	},
 	render: {

@@ -262,6 +262,7 @@
 	"Z is up": "Z が上",
 	"Y is up": "Y が上",
 	"{0}: {1} × {2} × {3} (width × depth × height), {4} triangles": "{0}: {1} × {2} × {3}（幅 × 奥行き × 高さ）、三角形 {4} 個",
+	"A picture could not be opened, so it was left out ({0}).": "開けない絵があったので、外しました（{0}）。",
 	"The size looks wrong. Check the unit.": "大きさがおかしいようです。単位を確かめてください。",
 	"This shape is heavy. The view may become slow.": "重い形です。画面の動きが遅くなるかもしれません。",
 	"Could not read {0}: {1}": "{0} を読めませんでした: {1}",

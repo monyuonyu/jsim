@@ -31,9 +31,9 @@ function rollers(parts: Part[], x0: number, x1: number, w: number, z: number, y 
 		parts.push(rod(0.07, w, [x0 + (i + 0.5) * len / n, y, z], "y", "#c3c8cc", "metal", { ro: 0.3 }));
 }
 
-/** 取り込んだ 3D の形。色ごとに 1 つの部品 */
+/** 取り込んだ 3D の形。色と材質ごとに 1 つの部品 */
 export function buildCad(s: Shape3D, sx: number, sy: number, sz: number, lampOf: boolean): Shape {
-	const parts: Part[] = s.groups.map(g => ({ k: "mesh", s: [sx, sy, sz], at: [0, 0, sz / 2], c: g.color, m: "plain", ro: 0.45, mesh: g }));
+	const parts: Part[] = s.groups.map(g => ({ k: "mesh", s: [sx, sy, sz], at: [0, 0, sz / 2], c: g.color, m: g.look?.m ?? "plain", ro: g.look?.film ? undefined : g.look?.ro ?? 0.45, pbr: g.look?.pbr, skin: g.skin, mesh: g }));
 	// 状態のランプは、作業台などだけ（形の上に出す）
 	const lamp = lampOf ? lampPole(parts, sx * 0.42, sy * 0.4, sz) : undefined;
 	return { parts, lamp, pick: [box([sx, sy, sz], [0, 0, sz / 2], "#ffffff")], top: sz };

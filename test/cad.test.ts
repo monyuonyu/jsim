@@ -52,13 +52,20 @@ test("STL: 文字の形式と 2 進の形式で同じ形になる", () => {
 	assert.deepEqual(a, b);
 	near(volume(a), 6, 1e-3, "体積");
 });
-test("glTF: 親子の位置・回転・裏返し・色", () => {
+/** 絵の材質も付けられる glTF（OBJ の箱から） */
+function gltf(change: (j: any) => void = () => {}): ArrayBuffer {
 	const m = readObj(OBJ)[0], bytes = new Uint8Array(Float32Array.from(m.pos).buffer);
-	const json = { scenes: [{ nodes: [0] }], nodes: [{ children: [1], translation: [10, 0, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }, { mesh: 0, scale: [2, 2, 2] }],
+	const json: any = { asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ children: [1], translation: [10, 0, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }, { mesh: 0, scale: [2, 2, 2] }],
 		meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }], materials: [{ pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }],
-		accessors: [{ bufferView: 0, componentType: 5126, count: m.pos.length / 3, type: "VEC3" }], bufferViews: [{ buffer: 0 }],
-		buffers: [{ uri: "data:application/octet-stream;base64," + Buffer.from(bytes).toString("base64") }] };
-	const r = readGltf(new TextEncoder().encode(JSON.stringify(json)).buffer as ArrayBuffer), s = pack(r);
+		accessors: [{ bufferView: 0, componentType: 5126, count: m.pos.length / 3, type: "VEC3" }], bufferViews: [{ buffer: 0, byteLength: bytes.length }],
+		buffers: [{ byteLength: bytes.length, uri: "data:application/octet-stream;base64," + Buffer.from(bytes).toString("base64") }] };
+	change(json);
+	return new TextEncoder().encode(JSON.stringify(json)).buffer as ArrayBuffer;
+}
+test("glTF: 親子の位置・回転・裏返し・色", async () => {
+	const { meshes: r, notes } = await readGltf(gltf()), s = pack(r);
+	assert.deepEqual(notes, []);
+	normalsAgree(s);
 	assert.equal(s.groups[0].color, "#ff0000");
 	[2, 4, 6].forEach((v, i) => near(s.size[i], v, 1e-6, "大きさ"));
 	near(volume(s), 48, 1e-3, "体積");
@@ -68,10 +75,33 @@ test("ファイルに入れて読み直すと、1 ビットも変わらない", 
 	const s = pack(readObj(OBJ, "newmtl red\nKd 1 0 0"));
 	assert.deepEqual(await decode(await encode(s)), s);
 });
-test("壊れたファイルは誤りになる", () => {
+test("glTF: 貼った絵・ざらつき・金属も、ファイルに入れて読み直せる", async () => {
+	const uv = Buffer.from(Float32Array.from({ length: 72 }, (_, i) => i / 16).buffer), pbr = { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 }, roughnessFactor: 0.6 };
+	const { meshes } = await readGltf(gltf(j => {
+		const n = j.accessors[0].count;
+		j.buffers.push({ byteLength: n * 8, uri: "data:application/octet-stream;base64," + uv.subarray(0, n * 8).toString("base64") });
+		j.bufferViews.push({ buffer: 1, byteLength: n * 8 });
+		j.accessors.push({ bufferView: 1, componentType: 5126, count: n, type: "VEC2" });
+		j.meshes[0].primitives[0].attributes.TEXCOORD_0 = 1;
+		j.images = ["image/png;base64,AQID", "image/jpeg;base64,BAUGBw=="].map(x => ({ uri: "data:" + x }));
+		j.textures = [{ source: 0 }, { source: 1 }];
+		j.materials = [{ pbrMetallicRoughness: pbr }, { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1], metallicFactor: 0.25, roughnessFactor: 0.5 } }];
+		j.meshes[0].primitives.push({ attributes: { POSITION: 0 }, material: 1 });
+	})), s = pack(meshes), back = await decode(await encode(s));
+	assert.deepEqual(back, s);
+	const [skin, plain] = back.groups, film = skin.look!.film!;
+	assert.deepEqual([film.color!.type, [...film.color!.data], [...film.mixed!.data], film.rough, film.normal], ["image/png", [1, 2, 3], [4, 5, 6, 7], 0.6, undefined]);
+	assert.equal(skin.uv!.length, skin.pos.length / 3 * 2);
+	assert.deepEqual([plain.color, plain.uv, plain.look], ["#0000ff", undefined, { ro: 0.5, pbr: { metal: 0.25 } }]);
+});
+test("glTF: 材質が書いていなければ、ほかの形式と同じ色にする", async () => {
+	const { meshes: [m] } = await readGltf(gltf(j => { delete j.meshes[0].primitives[0].material; }));
+	assert.deepEqual([m.color, m.look], ["#b4bac0", undefined]);
+});
+test("壊れたファイルは誤りになる", async () => {
 	assert.throws(() => readStl(new TextEncoder().encode("hello").buffer as ArrayBuffer));
 	assert.throws(() => pack([]));
-	assert.throws(() => readGltf(new TextEncoder().encode("{").buffer as ArrayBuffer));
+	await assert.rejects(readGltf(new TextEncoder().encode("{").buffer as ArrayBuffer), /glTF として読めません/);
 });
 
 /** 10×20×30 の箱と半径 5・高さ 40 の円柱を持つ STEP を、単位を変えて作る代わりに、最小の箱の STEP を書く */
