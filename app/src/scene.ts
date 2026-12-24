@@ -146,22 +146,23 @@ export class ModelView {
 		if (this.walker !== null) this.walk(false);
 		const objs = this.ops.visibleObjects();
 		if (objs.length === 0) { this.target = [0, 0, 0]; this.radius = 22; return; }
-		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, top = 0;
 		const add = (x: number, y: number) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
 		for (const e of objs) {
 			const p = e.getPosition();
 			add(p.x, p.y);
-			if (this.ops.defOf(e)?.id === "shape") { const z = e.getSize(), r = Math.hypot(z.x, z.y) / 2; add(p.x - r, p.y - r); add(p.x + r, p.y + r); }
+			if (this.isLine(e)) top = Math.max(top, p.z + 1);
+			else { const z = e.getSize(), r = Math.hypot(z.x, z.y) / 2; add(p.x - r, p.y - r); add(p.x + r, p.y + r); top = Math.max(top, p.z + z.z); }
 			if (this.isLine(e)) for (const q of this.ops.points(e)) add(q[0], q[1]);
 		}
-		this.target = [(x0 + x1) / 2, (y0 + y1) / 2, 0];
+		this.target = [(x0 + x1) / 2, (y0 + y1) / 2, top / 2];
 		// 縦長の画面で横に長いモデルは、横から見て縦に収める
 		const tall = this.aspect() < 0.8 && x1 - x0 > (y1 - y0) * 1.5;
 		if (tall && Math.abs(Math.sin(this.theta)) < 0.7) this.theta = -Math.PI / 2 + 0.25;
-		// 四隅（部品の大きさと名前の分を足す）が全部入るまで離れる
-		const margin = 1.2, th = Math.tan(FOV / 2) * 0.94, tw = th * this.aspect();
+		// 四隅（名前の分を足す）が全部入るまで離れる
+		const margin = 0.5, th = Math.tan(FOV / 2) * 0.94, tw = th * this.aspect();
 		const cs: Vec3[] = [];
-		for (const x of [x0 - margin, x1 + margin]) for (const y of [y0 - margin, y1 + margin]) for (const z of [0, 1.8]) cs.push([x, y, z]);
+		for (const x of [x0 - margin, x1 + margin]) for (const y of [y0 - margin, y1 + margin]) for (const z of [0, top + 0.3]) cs.push([x, y, z]);
 		const fits = (r: number): boolean => {
 			this.radius = r;
 			const { eye, dir: f } = this.camera(), l = Math.hypot(f[0], f[1]) || 1, rt: Vec3 = [f[1] / l, -f[0] / l, 0];
@@ -171,9 +172,9 @@ export class ModelView {
 				return z > 0.5 && Math.abs(dot(rt)) < z * tw && Math.abs(dot(up)) < z * th;
 			});
 		};
-		let lo = 4, hi = 400;
+		let lo = 2, hi = 400;
 		for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
-		this.radius = Math.max(8, hi);
+		this.radius = Math.max(4, hi);
 	}
 
 	// ---- モデルと合わせる ----
@@ -735,7 +736,7 @@ export class ModelView {
 			const nr = clamp(this.radius * Math.exp(ev.deltaY * 0.0012), 2, 400);
 			if (f !== null) {
 				const k = 1 - nr / this.radius;
-				this.target = [this.target[0] + (f[0] - this.target[0]) * k, this.target[1] + (f[1] - this.target[1]) * k, 0];
+				this.target = [this.target[0] + (f[0] - this.target[0]) * k, this.target[1] + (f[1] - this.target[1]) * k, this.target[2] * Math.min(1, 1 - k)];
 			}
 			this.radius = nr;
 		}, { passive: false });
