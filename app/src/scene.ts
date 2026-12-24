@@ -5,7 +5,7 @@
  * 指: 1 本 = 平行に動かす・部品を動かす、2 本 = 寄る・離れる・回す
  * 歩く: W A S D か矢印（指なら左下のスティック）で歩き、ドラッグで見回す。Esc で戻る
  */
-import { makeBody, Physics, quatFromEuler, Renderer, type Body, type DrawItem, type Part, type Quat, type Vec3, type View } from "purin-engine";
+import { makeBody, Physics, quatFromEuler, Renderer, type Body, type DrawItem, type Part, type Quat, type SkyChoice, type Vec3, type View } from "purin-engine";
 import { DisplayEntity, Entity } from "../../src/jaamsim/internal.ts";
 import { buildCad, buildConveyor, buildHall, buildItem, buildPath, buildShape, type Shape } from "./parts.ts";
 import type { ModelOps } from "./model.ts";
@@ -61,6 +61,9 @@ function hallItems(...at: Parameters<typeof buildHall>): Record<"floor" | "shell
 	return { floor: { e: { id: 1, parts: floor, rev: 0 }, p: [0, 0, 0], q: ID }, shell: { e: { id: 1, parts: shell, rev: 0 }, p: [0, 0, 0], q: ID } };
 }
 
+/** 選べる明るさ。朝・昼・夕方は、太陽の高さから空の色と影の長さを計算する */
+export const LIGHTS = { factory: "factory", morning: { height: 24, turn: 70 }, noon: { height: 62, turn: -30 }, evening: { height: 7, turn: -75 } } satisfies Record<string, SkyChoice>;
+export type LightName = keyof typeof LIGHTS;
 export class ModelView {
 	readonly canvas = document.createElement("canvas");
 	readonly renderer: Renderer;
@@ -86,6 +89,8 @@ export class ModelView {
 	private nextId = 1;
 
 	/** 歩いている時の、足の位置と向き。null なら上から見る */
+	/** 外の明るさ */
+	private light: LightName = "factory";
 	private walker: { x: number; y: number; yaw: number; pitch: number } | null = null;
 	private stick: [number, number] = [0, 0];
 	private readonly pad = document.createElement("div");
@@ -411,7 +416,7 @@ export class ModelView {
 		const cam = this.camera();
 		const focus: Vec3 = walking ? [cam.eye[0] + cam.dir[0] * 9, cam.eye[1] + cam.dir[1] * 9, 0] : this.target;
 		// 何も変わっていなければ描かない（止まっている間も描き続けると、ノート PC の電池と熱の無駄になる）
-		const seen: unknown[] = [this.renderer.scale, this.level, this.host.clientWidth, this.host.clientHeight, devicePixelRatio, walking, ...cam.eye, ...cam.dir];
+		const seen: unknown[] = [this.renderer.scale, this.level, this.host.clientWidth, this.host.clientHeight, devicePixelRatio, walking, this.light, ...cam.eye, ...cam.dir];
 		for (const it of list) seen.push(it.e, it.e.parts, it.sel, ...it.p, ...it.q);
 		for (const v of this.visuals.values()) seen.push(v.shape.lamp?.c, v.label.text);
 		const same = seen.length === this.drawn.length && seen.every((x, k) => x === this.drawn[k]);
@@ -419,16 +424,17 @@ export class ModelView {
 		this.idle = same && this.settle < 0;
 		if (this.idle) return;
 		this.drawn = seen;
-		this.renderer.draw(list, cam, { sky: "factory", range: walking ? 16 : clamp(this.radius * 0.95, 9, 90), fog: walking ? 0.002 : 0 }, { focus });
+		this.renderer.draw(list, cam, { sky: LIGHTS[this.light], range: walking ? 16 : clamp(this.radius * 0.95, 9, 90), fog: walking ? 0.002 : 0 }, { focus });
 		this.placeLabels(cam);
 	}
 
 	/** 斜め上から全体を写した絵（data: の文字列）。名札も入れる。見ている所や、選んだ物は変えない */
 	picture(width = 1600, height = 900): string {
-		const { theta, phi, radius, target, walker, slow } = this, chosen = [...this.selection], css = this.host.style.cssText;
+		const { theta, phi, radius, target, walker, slow, light } = this, chosen = [...this.selection], css = this.host.style.cssText;
 		// ほかのタブを見ている間も描けるよう、見えない所に広げる。終わりまで一息に進むので、画面には映らない
 		this.host.style.cssText = `display: block; position: fixed; left: -20000px; top: 0; width: ${width}px; height: ${height}px`;
 		this.walker = null;
+		this.light = "factory"; // 報告書の絵は、いつも同じ明るさにする
 		this.selection.clear();
 		try {
 			[this.theta, this.phi] = [0.6, 0.95];
@@ -446,7 +452,7 @@ export class ModelView {
 		}
 		finally {
 			this.host.style.cssText = css;
-			[this.theta, this.phi, this.radius, this.target, this.walker, this.slow] = [theta, phi, radius, target, walker, slow];
+			[this.theta, this.phi, this.radius, this.target, this.walker, this.slow, this.light] = [theta, phi, radius, target, walker, slow, light];
 			for (const e of chosen) this.selection.add(e);
 			this.drawn = [];
 			this.lastFrame = performance.now();
@@ -490,6 +496,9 @@ export class ModelView {
 	}
 
 	// ---- 歩く ----
+
+	get daylight(): LightName { return this.light; }
+	set daylight(name: LightName) { this.light = name in LIGHTS ? name : "factory"; }
 
 	get walking(): boolean { return this.walker !== null; }
 

@@ -4,7 +4,7 @@
 import { Engine } from "./engine.ts";
 import { ModelOps } from "./model.ts";
 import { basicLine, warehouse } from "./samples.ts";
-import { ModelView } from "./scene.ts";
+import { ModelView, type LightName } from "./scene.ts";
 import { QuickProps } from "./props.ts";
 import { Dashboard } from "./dashboard.ts";
 import { Experiment } from "./experiment.ts";
@@ -23,6 +23,7 @@ const ops = new ModelOps(engine);
 let view: ModelView;
 try {
 	view = new ModelView($("view"), ops);
+	view.daylight = localStorage.getItem("light") as LightName;
 }
 catch (ex) {
 	// 3D（WebGL）が使えない PC。アプリ（Electron）なら、ソフトウェアの描画で起動し直してみる
@@ -154,7 +155,8 @@ const ICONS = {
 };
 
 // ---- メニュー ----
-type MenuItem = { label: string; key?: string; run: () => void } | "-";
+const DAYLIGHT: [LightName, string][] = [["factory", "Even Light"], ["morning", "Morning Sun"], ["noon", "Midday Sun"], ["evening", "Evening Sun"]];
+type MenuItem = { /** 開くたびに変わる物は関数で書く */ label: string | (() => string); key?: string; run: () => void } | "-";
 function buildMenus(): void {
 	const menus: [string, MenuItem[]][] = [
 		[t("File"), [
@@ -184,6 +186,8 @@ function buildMenus(): void {
 			{ label: t("Dashboard"), run: () => showTab("dash") },
 			{ label: t("Experiment"), run: () => showTab("exp") },
 			"-",
+			...DAYLIGHT.map(([name, label]) => ({ label: () => (view.daylight === name ? "✓ " : "") + t(label), run: () => { view.daylight = name; localStorage.setItem("light", name); } })),
+			"-",
 			...LANGS.map(([code, name]) => ({ label: (getLang() === code ? "✓ " : "") + name, run: () => switchLang(code) })),
 		]],
 		[t("Execute"), [
@@ -211,7 +215,9 @@ function buildMenus(): void {
 			const row = document.createElement("div");
 			row.className = "menu-item";
 			row.innerHTML = `<span></span><span class="key"></span>`;
-			(row.children[0] as HTMLElement).textContent = it.label;
+			const { label } = it, write = () => { (row.children[0] as HTMLElement).textContent = typeof label === "string" ? label : label(); };
+			write();
+			if (typeof label !== "string") m.addEventListener("pointerenter", write);
 			(row.children[1] as HTMLElement).textContent = it.key ?? "";
 			row.onclick = ev => { ev.stopPropagation(); bar.querySelectorAll(".menu.open").forEach(x => x.classList.remove("open")); it.run(); };
 			list.append(row);
