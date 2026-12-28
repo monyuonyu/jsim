@@ -69,7 +69,7 @@ w.on("pageerror", e => console.log("[pageerror]", e.message));
 await w.waitForTimeout(2500);
 await w.evaluate(async (tok) => { if (!tok) await window.jsimHost.ai.setKey("sk-ant-test"); window.jsim.showRight("ai"); }, useToken);
 await w.fill(".ai-input", "ソースを 1 つ置いて");
-await w.click(".ai-buttons button.primary");
+await w.click(".ai-send");
 await w.waitForTimeout(4000);
 const r = await w.evaluate(() => ({
 	objects: window.jsim.ops.visibleObjects().map(e => e.getName()),
@@ -78,7 +78,7 @@ const r = await w.evaluate(() => ({
 }));
 await w.screenshot({ path: "/tmp/ai-mock.png" });
 await w.fill(".ai-input", "名前を教えて");
-await w.click(".ai-buttons button.primary");
+await w.click(".ai-send");
 await w.waitForTimeout(4000);
 await w.evaluate(async () => { await window.jsimHost.ai.deleteKey(); });
 app.process().kill();   // 変更ありの確認の窓を出さずに終える
