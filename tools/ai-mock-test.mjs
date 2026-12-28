@@ -3,7 +3,7 @@
 // claude は題名づけなどの通信もするので、jsim の道具の付いた依頼（本番）だけを数え、ほかには短い文を返す。
 // 使い方: npm run build の後に xvfb-run -a node tools/ai-mock-test.mjs
 import http from "node:http";
-import { _electron as electron } from "playwright-core";
+import { launchElectron } from "./electron.mjs";
 
 const requests = [];   // 本番の依頼
 const headers = [];
@@ -58,12 +58,7 @@ await new Promise(r => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 
 // JSIM_EXE に配布物の実行ファイルを渡すと、それを試す（同梱の claude が asar の外から動くかの確認）
-const app = await electron.launch({
-	...(process.env.JSIM_EXE ? { executablePath: process.env.JSIM_EXE } : {}),
-	args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox", ...(process.env.JSIM_EXE ? [] : ["."])],
-	env: { ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ELECTRON_DISABLE_SANDBOX: "1",
-		...(useToken ? { JA_CLAUDE_OAUTH_TOKEN: "sk-ant-oat-test" } : {}) },
-});
+const app = await launchElectron([], { exe: process.env.JSIM_EXE, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ...(useToken ? { JA_CLAUDE_OAUTH_TOKEN: "sk-ant-oat-test" } : {}) } });
 const w = await app.firstWindow();
 w.on("pageerror", e => console.log("[pageerror]", e.message));
 await w.waitForTimeout(2500);
@@ -81,7 +76,7 @@ await w.fill(".ai-input", "名前を教えて");
 await w.click(".ai-send");
 await w.waitForTimeout(4000);
 await w.evaluate(async () => { await window.jsimHost.ai.deleteKey(); });
-app.process().kill();   // 変更ありの確認の窓を出さずに終える
+app.process().kill("SIGKILL");   // 変更ありの確認の窓を出さずに終える。弱い閉じ方だと残る
 server.close();
 
 let ng = 0;

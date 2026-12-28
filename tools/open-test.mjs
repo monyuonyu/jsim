@@ -14,7 +14,7 @@ if (process.argv[3]) {
 	await w.waitForTimeout(800);
 	await w.screenshot({ path: process.argv[3] });
 }
-app.process().kill();
+app.process().kill("SIGKILL");
 const good = r.names.length > 0;
 console.log(good ? "  OK  渡したモデルが開く" : "  NG  渡したモデルが開かない");
 process.exit(good ? 0 : 1);

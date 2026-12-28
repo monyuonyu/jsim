@@ -29,7 +29,7 @@ const requestClose = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.ge
 	const { app, closed } = await launch();
 	await requestClose(app);
 	await closes("変更が無ければすぐ閉じる", closed);
-	if (!(await within(closed, 1))) app.process().kill();
+	if (!(await within(closed, 1))) app.process().kill("SIGKILL");
 }
 // 2. 置いて、流して、閉じる
 {
@@ -44,7 +44,7 @@ const requestClose = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.ge
 	await app.evaluate(() => { globalThis.__answer = 1; });
 	await requestClose(app);
 	await closes("保存しないで閉じるなら閉じる", closed);
-	if (!(await within(closed, 1))) app.process().kill();
+	if (!(await within(closed, 1))) app.process().kill("SIGKILL");
 }
 // 3. 流しただけ（変更なし）で閉じる
 {
@@ -52,7 +52,7 @@ const requestClose = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.ge
 	await w.evaluate(() => window.jsim.ops.engine.runFor(3600));
 	await requestClose(app);
 	await closes("流しただけなら問わずに閉じる", closed);
-	if (!(await within(closed, 1))) app.process().kill();
+	if (!(await within(closed, 1))) app.process().kill("SIGKILL");
 }
 console.log(fails ? `NG ${fails} 件` : "すべて OK");
 process.exit(fails ? 1 : 0);
