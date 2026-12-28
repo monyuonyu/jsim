@@ -33,6 +33,9 @@ interface Visual {
 }
 interface Item { thing: DrawItem["e"]; p: Vec3; rz: number; key: string }
 
+/** 描く形の、床からの高さ。入荷口の門や作業台のランプは、部品の寸法より上に出ている */
+const height = (parts: readonly Part[]): number => parts.reduce((h, { at, s, r }) => Math.max(h, (at?.[2] ?? 0) + (s === undefined ? 0 : r === undefined ? s[2] : Math.max(...s)) / 2), 0);
+
 const STATE_COLORS: Record<string, string> = {
 	Idle: "#e0c000", Working: "#2fbf4a", Blocked: "#d04040", Stopped: "#d04040",
 	Setup: "#3b82f6", Maintenance: "#f08c00", Breakdown: "#d04040",
@@ -151,13 +154,14 @@ export class ModelView {
 		if (this.walker !== null) this.walk(false);
 		const objs = this.ops.visibleObjects();
 		if (objs.length === 0) { this.target = [0, 0, 0]; this.radius = 22; return; }
+		this.refresh();
 		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, top = 0;
 		const add = (x: number, y: number) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
 		for (const e of objs) {
 			const p = e.getPosition();
 			add(p.x, p.y);
 			if (this.isLine(e)) top = Math.max(top, p.z + 1);
-			else { const z = e.getSize(), r = Math.hypot(z.x, z.y) / 2; add(p.x - r, p.y - r); add(p.x + r, p.y + r); top = Math.max(top, p.z + z.z); }
+			else { const z = e.getSize(), r = Math.hypot(z.x, z.y) / 2; add(p.x - r, p.y - r); add(p.x + r, p.y + r); top = Math.max(top, p.z + z.z, height(this.visuals.get(e)?.shape.parts ?? [])); }
 			if (this.isLine(e)) for (const q of this.ops.points(e)) add(q[0], q[1]);
 		}
 		this.target = [(x0 + x1) / 2, (y0 + y1) / 2, top / 2];
@@ -179,7 +183,7 @@ export class ModelView {
 		};
 		let lo = 2, hi = 400;
 		for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
-		this.radius = Math.max(4, hi);
+		this.radius = Math.max(9, hi); // 部品が 1 つだけの時も、まわりの床が見える所まで離れる
 	}
 
 	// ---- モデルと合わせる ----

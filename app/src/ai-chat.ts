@@ -9,6 +9,7 @@ import { t } from "./i18n.ts";
 import { webAi } from "./ai-web.ts";
 import type { AiTools, ToolResult } from "./ai-tools.ts";
 import type { History } from "./history.ts";
+import { CATALOG } from "./catalog.ts";
 
 export interface AiEvent { type: string; delta?: string; text?: string; name?: string; input?: unknown }
 export interface AiHost {
@@ -52,6 +53,9 @@ function renderMarkdown(text: string): HTMLElement {
 	}
 	return box;
 }
+
+/** 部品の種類を、画面の言葉で */
+const kind = (type: unknown): string => { const d = CATALOG.find(d => d.id === type); return d === undefined ? String(type) : t(d.label); };
 
 /** 頼む欄に出す、頼みごとの例 */
 export interface Suggest { label: string; ask: string }
@@ -243,7 +247,7 @@ function toolLabel(name: string, input: unknown): string {
 	const i = (input ?? {}) as Record<string, unknown>;
 	switch (name) {
 		case "get_model": return t("Looking at the model");
-		case "place_object": return t("Placing {0}", String(i.type));
+		case "place_object": return t("Placing {0}", kind(i.type));
 		case "move_object": return t("Moving {0}", String(i.name));
 		case "rename_object": return t("Renaming {0}", String(i.name));
 		case "delete_object": return t("Deleting {0}", String(i.name));
